@@ -4,7 +4,8 @@
 <body><form class="login card" method="post">
 <div class="logo" style="font-size:26px;margin-bottom:6px">toefl<span>.prep</span></div>
 <p class="sub">Kişisel TOEFL çalışma alanı</p>
-<input class="txt" type="password" name="password" placeholder="Şifre" autofocus required>
+<input class="txt" type="text" name="username" placeholder="Kullanıcı adı" autocomplete="username" autofocus required>
+<input class="txt" type="password" name="password" placeholder="Şifre" autocomplete="current-password" required>
 {% if error %}<div class="err">{{ error }}</div>{% endif %}
 <button class="btn big" style="margin-top:8px">Giriş</button>
 </form></body></html>

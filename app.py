@@ -29,6 +29,7 @@ app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=60)
 
 PASSWORD = os.environ.get("TOEFL_PASSWORD", "")
+USERNAME = os.environ.get("TOEFL_USER", "admin")
 
 SKILLS = {
     "reading": {"title": "Reading", "desc": "Practice reading tasks", "tasks": [
@@ -113,12 +114,13 @@ def health():
 def login():
     err = None
     if request.method == "POST":
-        if hmac.compare_digest(request.form.get("password", ""), PASSWORD):
+        if (hmac.compare_digest(request.form.get("username", "").strip().lower().encode(), USERNAME.lower().encode())
+                & hmac.compare_digest(request.form.get("password", "").encode(), PASSWORD.encode())):
             session.permanent = True
             session["ok"] = True
             nxt = request.args.get("next", "/")
             return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else "/")
-        err = "Hatalı şifre"
+        err = "Kullanıcı adı veya şifre hatalı"
     return render_template("login.html", error=err)
 
 
