@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block body %}
+<main class="wrap">
+  <div class="row"><a class="btn sec" href="{{ url_for('home') }}">← Back</a><h1 class="sp" style="text-align:center">{{ s.title }}</h1><span class="pill">{{ done }}/{{ qs|length }}</span></div>
+  <div class="tabs" id="tabs" style="justify-content:center">
+    {% for k,n in s.tasks %}<button class="tab {{ 'on' if loop.first }}" data-t="{{ k }}">{{ n }}</button>{% endfor %}
+  </div>
+  <div class="small" style="margin-bottom:12px"><span id="cnt"></span> QUESTIONS</div>
+  <div class="qgrid">
+    {% for q in qs %}
+    <a class="qbtn {{ 'done' if q.done }}" data-t="{{ q.task }}" href="{{ url_for('player', qid=q.id) }}">
+      {{ '✓' if q.done else '▶' }} Q{{ q.n }}{% if q.best is not none %} · {{ (q.best*100)|round|int }}%{% endif %}</a>
+    {% endfor %}
+  </div>
+</main>
+<script>
+const tabs=[...document.querySelectorAll('.tab')],btns=[...document.querySelectorAll('.qbtn')];
+function sel(t){tabs.forEach(b=>b.classList.toggle('on',b.dataset.t===t));let n=0;
+ btns.forEach(b=>{const s=b.dataset.t===t;b.style.display=s?'':'none';n+=s});document.getElementById('cnt').textContent=n;
+ try{localStorage.setItem('tab_{{ skill }}',t)}catch(e){}}
+tabs.forEach(b=>b.onclick=()=>sel(b.dataset.t));
+let s0=null;try{s0=localStorage.getItem('tab_{{ skill }}')}catch(e){}
+sel(tabs.some(b=>b.dataset.t===s0)?s0:tabs[0].dataset.t);
+</script>
+{% endblock %}

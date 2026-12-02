@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block body %}
+<main class="wrap" style="max-width:640px">
+  <h1>TOEFL (2026) Mock Test</h1>
+  <p class="sub">Her görev türünden rastgele bir soru, sırayla: Reading → Listening → Writing → Speaking ({{ tasks|length }} görev). Mikrofon izni gerekir.</p>
+  <div class="card">
+    <ul style="margin:0 0 18px;padding-left:20px;color:var(--muted)">
+      {% for sk,t in tasks %}<li>{{ sk|capitalize }} — {{ t.replace('_',' ') }}</li>{% endfor %}
+    </ul>
+    <form method="post" action="{{ url_for('mock_start') }}"><button class="btn big">Mock testi başlat</button></form>
+  </div>
+</main>
+{% endblock %}

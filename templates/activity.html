@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block body %}
+<main class="wrap">
+  <h1>Activity</h1><p class="sub">Son 100 deneme.</p>
+  <div class="card"><table>
+    <tr><th>TARİH</th><th>BÖLÜM</th><th>GÖREV</th><th>SKOR</th><th></th></tr>
+    {% for a in items %}
+    <tr><td class="small">{{ a.created_at }}</td><td>{{ a.skill|capitalize }}</td><td>{{ a.task_name }}</td>
+      <td>{% if a.score is not none and a.max_score %}{{ a.score|round(1) }}/{{ a.max_score|round(0)|int }}{% else %}—{% endif %}</td>
+      <td><a class="pill" href="{{ url_for('player', qid=a.question_id) }}">Tekrar</a></td></tr>
+    {% if a.files or a.text %}<tr><td></td><td colspan="4">
+      {% for f in a.files %}<audio controls preload="none" src="{{ url_for('uploads', name=f) }}" style="height:32px;margin:2px 6px 2px 0"></audio>{% endfor %}
+      {% if a.text %}<details><summary class="small">Yazını göster</summary><div class="model">{{ a.text }}</div></details>{% endif %}
+    </td></tr>{% endif %}
+    {% else %}<tr><td colspan="5" class="small">Henüz deneme yok.</td></tr>{% endfor %}
+  </table></div>
+</main>
+{% endblock %}

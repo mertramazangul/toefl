@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block body %}
+<main class="wrap">
+  <h1>TOEFL (2026) Prep</h1>
+  <p class="sub">Düzenli çalış, ilerlemeni takip et.</p>
+  <div class="hero">
+    <div class="stat"><b>{{ streak }} 🔥</b><span class="small">günlük seri</span></div>
+    <div class="stat"><b>{{ today }}</b><span class="small">bugün çözülen</span></div>
+    <div class="stat"><b>{{ days }}</b><span class="small">toplam çalışılan gün</span></div>
+    <div class="stat"><b>{{ vocab.k }}/{{ vocab.t }}</b><span class="small">bilinen kelime</span></div>
+  </div>
+  <div class="label">PRACTICE SKILLS</div>
+  <div class="grid g2">
+    {% set icons = {'speaking':'🎙️','writing':'✍️','reading':'📖','listening':'🎧'} %}
+    {% for c in cards %}
+    <a class="card" href="{{ url_for('skill_page', skill=c.key) }}">
+      <div class="ico">{{ icons[c.key] }}</div>
+      <h3>{{ c.title }}</h3><p>{{ c.desc }}</p>
+      <div class="row small" style="margin-top:14px"><span>Progress</span><span class="sp"></span><b>{{ c.pct }}%</b></div>
+      <div class="bar" style="margin-top:6px"><i style="width:{{ c.pct }}%"></i></div>
+    </a>
+    {% endfor %}
+  </div>
+  <div class="label">MORE</div>
+  <div class="grid g2">
+    <a class="card" href="{{ url_for('mock_page') }}"><div class="ico">📝</div><h3>TOEFL (2026) Mock Test</h3><p>Her görev türünden birer soru, tek akışta.</p></a>
+    <a class="card" href="{{ url_for('vocab_page') }}"><div class="ico">🗂️</div><h3>Vocabulary Builder</h3><p>Flashcard ve mini quiz.</p></a>
+  </div>
+</main>
+{% endblock %}

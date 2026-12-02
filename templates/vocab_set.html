@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block body %}
+<main class="wrap" style="max-width:620px">
+  <div class="row"><a class="btn sec" href="{{ url_for('vocab_page') }}">← Back</a><b class="sp" style="text-align:center">Vocabulary Set {{ n }}</b><span class="pill" id="prog"></span></div>
+  <div class="tabs" style="justify-content:center"><button class="tab on" id="t-cards">Flashcards</button><button class="tab" id="t-quiz">Quiz</button></div>
+  <div id="area"></div>
+</main>
+<script>
+const WORDS={{ words|tojson }}, MEANINGS={{ all_meanings|tojson }};
+const area=document.getElementById('area');let mode='cards',i=0,qScore=0;
+const post=(id,k)=>fetch('/api/vocab/'+id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({known:k})});
+const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+function prog(){document.getElementById('prog').textContent=WORDS.filter(w=>w.known).length+'/'+WORDS.length}
+function cards(){
+  if(i>=WORDS.length){area.innerHTML='<div class="card" style="text-align:center"><h3>Set bitti 🎉</h3><p>Bilmediklerini tekrar etmek için baştan başla ya da quiz çöz.</p><br><button class="btn" id="again">Baştan başla</button></div>';
+    document.getElementById('again').onclick=()=>{i=0;cards()};return}
+  const w=WORDS[i];
+  area.innerHTML=`<div class="small" style="text-align:center">${i+1} / ${WORDS.length}</div>
+  <div class="flash" id="fl"><div class="in"><div class="f"><b>${w.word}</b><span class="small">çevirmek için dokun</span></div>
+  <div class="b"><div style="font-size:19px">${w.meaning}</div><div class="small" style="margin-top:10px"><i>${w.example}</i></div></div></div></div>
+  <div class="row"><button class="btn sec sp" id="no">Bilmiyorum</button><button class="btn sp" id="yes">Biliyorum</button></div>`;
+  document.getElementById('fl').onclick=e=>e.currentTarget.classList.toggle('flip');
+  const ans=k=>{w.known=k?1:0;post(w.id,k);prog();i++;cards()};
+  document.getElementById('yes').onclick=()=>ans(true);document.getElementById('no').onclick=()=>ans(false);
+}
+let order=[];
+function quiz(){
+  if(i===0){order=shuffle(WORDS);qScore=0}
+  if(i>=order.length){area.innerHTML=`<div class="scoreban"><b>${qScore}/${order.length}</b>doğru</div><button class="btn big" id="re">Tekrar çöz</button>`;
+    document.getElementById('re').onclick=()=>{i=0;quiz()};return}
+  const w=order[i];const wrong=shuffle(MEANINGS.filter(m=>m!==w.meaning)).slice(0,3);const opts=shuffle([w.meaning,...wrong]);
+  area.innerHTML=`<div class="small" style="text-align:center">${i+1} / ${order.length}</div><div class="card" style="text-align:center;margin:10px 0"><b style="font-size:30px">${w.word}</b></div>`+
+    opts.map(o=>`<div class="opt" data-o="${o.replace(/"/g,'&quot;')}">${o}</div>`).join('');
+  area.querySelectorAll('.opt').forEach(el=>el.onclick=()=>{
+    if(area.querySelector('.ok'))return;const good=el.dataset.o===w.meaning;
+    area.querySelectorAll('.opt').forEach(o=>{if(o.dataset.o===w.meaning)o.classList.add('ok')});
+    if(!good)el.classList.add('bad');else qScore++;
+    w.known=good?1:0;post(w.id,good);prog();
+    setTimeout(()=>{i++;quiz()},good?600:1400)});
+}
+function setMode(m){mode=m;i=0;document.getElementById('t-cards').classList.toggle('on',m==='cards');document.getElementById('t-quiz').classList.toggle('on',m==='quiz');m==='cards'?cards():quiz()}
+document.getElementById('t-cards').onclick=()=>setMode('cards');document.getElementById('t-quiz').onclick=()=>setMode('quiz');
+prog();cards();
+</script>
+{% endblock %}

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block body %}
+<main class="wrap">
+  <h1>Stats</h1><p class="sub">Skor ilerlemen (her deneme % olarak).</p>
+  <div class="grid g2">
+    {% for k,s in skills.items() %}
+    <div class="card"><div class="label" style="margin:0 0 8px">PROGRESS</div><h3>{{ s.title }}</h3>
+      <svg class="chart" id="c-{{ k }}" viewBox="0 0 300 120" preserveAspectRatio="none"></svg>
+      <div class="small" id="t-{{ k }}"></div></div>
+    {% endfor %}
+  </div>
+  <div class="label">SON 14 GÜN</div>
+  <div class="card"><table><tr><th>GÜN</th><th>DENEME</th><th>SÜRE</th></tr>
+    {% for d in daily %}<tr><td>{{ d.d }}</td><td>{{ d.n }}</td><td>{{ (d.s/60)|round|int }} dk</td></tr>
+    {% else %}<tr><td colspan="3" class="small">Henüz kayıt yok.</td></tr>{% endfor %}</table></div>
+</main>
+<script>
+const DATA={{ data|tojson }};
+for(const [k,rows] of Object.entries(DATA)){
+  const svg=document.getElementById('c-'+k),t=document.getElementById('t-'+k);
+  if(!rows.length){t.textContent='Henüz veri yok.';continue}
+  const n=rows.length,pts=rows.map((r,i)=>[n===1?150:10+280*i/(n-1),110-r.p])
+  svg.innerHTML=[25,50,75].map(y=>`<line x1="0" x2="300" y1="${110-y}" y2="${110-y}" stroke="currentColor" opacity=".12"/>`).join('')+
+   `<polyline fill="none" stroke="#6366f1" stroke-width="2.5" vector-effect="non-scaling-stroke" points="${pts.map(p=>p.join(',')).join(' ')}"/>`+
+   pts.map(p=>`<circle cx="${p[0]}" cy="${p[1]}" r="3" fill="#6366f1"/>`).join('');
+  const avg=Math.round(rows.reduce((a,r)=>a+r.p,0)/n);t.textContent=`${n} deneme · ortalama %${avg} · son %${rows[n-1].p}`;
+}
+</script>
+{% endblock %}

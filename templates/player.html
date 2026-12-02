@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}{{ q.taskName }} · TOEFL Prep{% endblock %}
+{% block body %}
+<div class="shell"><div id="player"></div></div>
+<script>window.QUESTION = {{ q|tojson }};</script>
+<script src="{{ url_for('static', filename='js/player.js') }}"></script>
+{% endblock %}

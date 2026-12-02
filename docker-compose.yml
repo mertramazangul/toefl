@@ -1,0 +1,10 @@
+services:
+  toefl:
+    build: .
+    container_name: toefl
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/data
+    ports:
+      - "127.0.0.1:8091:8000"

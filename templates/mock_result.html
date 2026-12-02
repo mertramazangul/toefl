@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block body %}
+<main class="wrap" style="max-width:680px">
+  <h1>Mock sonucu</h1>
+  <div class="grid g2" style="margin:18px 0">
+    {% for r in res %}<div class="stat"><b>%{{ r.pct }}</b><span class="small">{{ r.skill }}</span></div>{% endfor %}
+  </div>
+  <div class="card"><table><tr><th>GÖREV</th><th>SKOR</th></tr>
+    {% for a in rows %}<tr><td>{{ a.task_name }}</td><td>{% if a.score is not none and a.max_score %}{{ a.score|round(1) }}/{{ a.max_score|round(0)|int }}{% else %}öz değerlendirme yok{% endif %}</td></tr>{% endfor %}
+  </table></div>
+  <br><a class="btn" href="{{ url_for('mock_page') }}">Yeni mock</a>
+</main>
+{% endblock %}

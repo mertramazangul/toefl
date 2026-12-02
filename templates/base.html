@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}TOEFL Prep{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+<header class="topbar">
+  <a class="logo" href="{{ url_for('home') }}">toefl<span>.prep</span></a>
+  <nav class="nav">
+    {% for k,l in [('home','Home'),('mock','Mock'),('vocab','Vocabulary'),('activity','Activity'),('stats','Stats'),('admin','İçerik')] %}
+    <a class="{{ 'on' if page==k }}" href="{{ url_for({'vocab':'vocab_page','mock':'mock_page'}.get(k,k)) }}">{{ l }}</a>
+    {% endfor %}
+  </nav>
+  {% if request.cookies.get('session') %}<a class="small" href="{{ url_for('logout') }}">Çıkış</a>{% endif %}
+</header>
+{% block body %}{% endblock %}
+</body>
+</html>
