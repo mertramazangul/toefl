@@ -1,3 +1,4 @@
+import hashlib
 import hmac
 import json
 import os
@@ -5,6 +6,9 @@ import random
 import re
 import secrets
 import sqlite3
+import urllib.error
+import urllib.parse
+import urllib.request
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -58,6 +62,14 @@ CREATE TABLE IF NOT EXISTS vocab(
   id INTEGER PRIMARY KEY, set_no INTEGER NOT NULL, word TEXT NOT NULL UNIQUE, meaning TEXT, example TEXT);
 CREATE TABLE IF NOT EXISTS vocab_progress(
   word_id INTEGER PRIMARY KEY, known INTEGER NOT NULL, updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS ai_cache(k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS my_words(
+  id INTEGER PRIMARY KEY, word TEXT NOT NULL UNIQUE COLLATE NOCASE, pos TEXT, meaning TEXT, context TEXT,
+  question_id INTEGER, known INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS saved_sentences(
+  id INTEGER PRIMARY KEY, question_id INTEGER, sentence TEXT NOT NULL, analysis TEXT, note TEXT,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 """
 
 
@@ -368,6 +380,9 @@ def player(qid):
                "next": (url_for("mock_next") if mock else
                         (url_for("player", qid=next_question(qid, skill)) if next_question(qid, skill) else None)),
                "back": url_for("mock_page") if mock else url_for("skill_page", skill=skill)}
+    if request.args.get("review") == "1" and row["task"] in MCQ_TASKS:
+        payload["review"] = [{"ok": None, "given": None, "correct": q["answer"], "explain": q.get("explain", ""),
+                              "first": q.get("my_answer")} for q in c["questions"]]
     return render_template("player.html", q=payload, skill=skill, page=skill)
 
 
@@ -428,7 +443,8 @@ def api_vocab(wid):
 def vocab_page():
     rows = db().execute("""SELECT set_no, MIN(word) a, MAX(word) b, COUNT(*) n, COALESCE(SUM(known),0) k
                            FROM vocab LEFT JOIN vocab_progress ON word_id=id GROUP BY set_no ORDER BY set_no""").fetchall()
-    return render_template("vocab.html", sets=rows, page="vocab")
+    my = db().execute("SELECT COUNT(*) n, COALESCE(SUM(known),0) k FROM my_words").fetchone()
+    return render_template("vocab.html", sets=rows, my=my, page="vocab")
 
 
 @app.route("/vocabulary/<int:n>")
@@ -518,6 +534,303 @@ def mock_result():
             p[1] += r["max_score"]
     res = [{"skill": SKILLS[k]["title"], "pct": round(100 * a / b)} for k, (a, b) in per.items()]
     return render_template("mock_result.html", res=res, rows=[{**dict(r), "task_name": TASK_NAMES[r["task"]]} for r in rows], page="mock")
+
+
+# ------------------------------------------------------------ AI (Gemini)
+GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
+BAD_MODEL = ("lite", "image", "tts", "live", "audio", "embedding", "robotics", "computer", "vision", "exp", "thinking", "learnlm")
+
+
+class AIError(Exception):
+    pass
+
+
+def get_setting(k, default=None):
+    r = db().execute("SELECT v FROM settings WHERE k=?", (k,)).fetchone()
+    return r["v"] if r else default
+
+
+def set_setting(k, v):
+    if not v:
+        db().execute("DELETE FROM settings WHERE k=?", (k,))
+    else:
+        db().execute("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v))
+    db().commit()
+
+
+def gemini_key():
+    return os.environ.get("GEMINI_API_KEY") or get_setting("gemini_key")
+
+
+def _http(url, key=None, body=None, timeout=30):
+    headers = {"Content-Type": "application/json", "User-Agent": "toefl-prep"}
+    if key:
+        headers["x-goog-api-key"] = key
+    req = urllib.request.Request(url, data=json.dumps(body).encode() if body is not None else None,
+                                 headers=headers, method="POST" if body is not None else "GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.loads(e.read().decode()).get("error", {}).get("message", "")
+        except Exception:
+            msg = ""
+        if e.code in (401, 403) or (e.code == 400 and "API key" in msg):
+            raise AIError("Gemini API anahtarı geçersiz ya da yetkisiz. Ayarlar'dan kontrol et.")
+        if e.code == 429:
+            raise AIError("Gemini kotası doldu (çok sık istek). Biraz bekleyip tekrar dene.")
+        if e.code == 404:
+            raise AIError("not_found")
+        raise AIError(f"Gemini hatası ({e.code}): {msg[:160]}")
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise AIError("Gemini'ye ulaşılamadı: " + str(getattr(e, "reason", e)))
+
+
+def list_models(key):
+    data = _http(GEMINI_BASE + "/models?pageSize=200", key)
+    return [m["name"].split("/", 1)[-1] for m in data.get("models", [])
+            if "generateContent" in m.get("supportedGenerationMethods", [])]
+
+
+def pick_model(models):
+    cands = [m for m in models if "flash" in m and not any(b in m for b in BAD_MODEL)]
+    if not cands:
+        cands = [m for m in models if m.startswith("gemini")]
+    if not cands:
+        raise AIError("Anahtarınla kullanılabilir bir Gemini modeli bulunamadı.")
+    cands.sort(reverse=True)                      # yeni sürüm adı önce
+    cands.sort(key=lambda m: "preview" in m)      # kararlı modeller önce
+    return cands[0]
+
+
+def gemini_json(system, prompt):
+    key = gemini_key()
+    if not key:
+        raise AIError("NO_KEY")
+    model = get_setting("gemini_model")
+    if not model:
+        model = pick_model(list_models(key))
+        set_setting("gemini_model", model)
+    ck = hashlib.sha256(f"{model}|{system}|{prompt}".encode()).hexdigest()
+    hit = db().execute("SELECT v FROM ai_cache WHERE k=?", (ck,)).fetchone()
+    if hit:
+        return json.loads(hit["v"])
+    body = {"system_instruction": {"parts": [{"text": system}]},
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2}}
+    try:
+        data = _http(f"{GEMINI_BASE}/models/{model}:generateContent", key, body, timeout=45)
+    except AIError as e:
+        if str(e) == "not_found":
+            raise AIError(f"'{model}' modeli bulunamadı. Ayarlar'dan başka bir model seç.")
+        raise
+    try:
+        parts = data["candidates"][0]["content"]["parts"]
+        txt = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+    except (KeyError, IndexError, TypeError):
+        raise AIError("Gemini boş yanıt döndürdü (içerik filtresine takılmış olabilir).")
+    txt = re.sub(r"^```(?:json)?\s*|\s*```$", "", txt)
+    try:
+        obj = json.loads(txt)
+    except ValueError:
+        raise AIError("Yanıt okunamadı, tekrar dene.")
+    if not isinstance(obj, dict):
+        raise AIError("Yanıt biçimi beklenmedik, tekrar dene.")
+    db().execute("INSERT OR REPLACE INTO ai_cache(k,v) VALUES(?,?)", (ck, json.dumps(obj, ensure_ascii=False)))
+    db().commit()
+    return obj
+
+
+WORD_SYS = ("You are an English tutor helping a Turkish student prepare for the TOEFL iBT. "
+            "Reply ONLY with one JSON object, no extra text. Keep every field short.")
+WORD_PROMPT = """Sentence: "{sentence}"
+Target word: "{word}"
+Explain the target word AS USED IN THIS SENTENCE. Return JSON with exactly these keys:
+"lemma" (base form), "pos" (short part of speech, e.g. "verb"), "meaning_tr" (short Turkish meaning for this context),
+"meaning_en" (simple English definition, B1 level), "note" (one short Turkish sentence of usage or TOEFL tip, or ""),
+"synonyms" (array of up to 3 simple English synonyms)."""
+
+SENT_SYS = ("You are an English tutor helping a Turkish student prepare for the TOEFL iBT. "
+            "Reply ONLY with one JSON object, no extra text. Write explanations in Turkish, keep them concise.")
+SENT_PROMPT = """Sentence from a TOEFL text: "{sentence}"
+{context}Return JSON with exactly these keys:
+"translation_tr" (natural Turkish translation), "simple_en" (the same meaning in simpler English),
+"structure" (array of 2-4 short Turkish bullet points explaining the grammar: subject/verb, clauses, connectors, what refers to what),
+"hard_words" (array of up to 5 objects {{"word": ..., "meaning_tr": ...}} for the difficult words),
+"tip" (one short Turkish tip on how this kind of sentence is tested)."""
+
+
+def dict_lookup(word):
+    """Anahtarsız yedek: ücretsiz sözlük API'si (yalnızca İngilizce tanım)."""
+    try:
+        data = _http("https://api.dictionaryapi.dev/api/v2/entries/en/" + urllib.parse.quote(word.lower()), timeout=10)
+        m = data[0]["meanings"][0]
+        return {"lemma": word, "pos": m.get("partOfSpeech", ""), "meaning_tr": "",
+                "meaning_en": m["definitions"][0]["definition"], "note": "", "synonyms": (m.get("synonyms") or [])[:3],
+                "source": "dictionary"}
+    except Exception:
+        raise AIError("Bu kelime için sözlükte sonuç bulunamadı. Daha iyi sonuç için Ayarlar'dan Gemini anahtarı ekle.")
+
+
+def clean_word(w):
+    return re.sub(r"^['’-]+|['’-]+$", "", re.sub(r"[^A-Za-z'’-]", "", str(w)))[:40]
+
+
+@app.post("/api/ai/word")
+def api_ai_word():
+    d = request.get_json(force=True)
+    word, sent = clean_word(d.get("word", "")), " ".join(str(d.get("sentence", "")).split())[:600]
+    if not word:
+        return jsonify(error="Kelime okunamadı"), 400
+    warn = None
+    try:
+        obj = gemini_json(WORD_SYS, WORD_PROMPT.format(sentence=sent or word, word=word))
+        obj["source"] = "gemini"
+    except AIError as e:
+        warn = None if str(e) == "NO_KEY" else str(e)
+        try:
+            obj = dict_lookup(word)
+        except AIError as e2:
+            return jsonify(error=warn or str(e2), no_key=(str(e) == "NO_KEY")), 502
+    obj["word"] = word
+    if warn:
+        obj["warning"] = warn
+    return jsonify(obj)
+
+
+@app.post("/api/ai/sentence")
+def api_ai_sentence():
+    d = request.get_json(force=True)
+    sent = " ".join(str(d.get("sentence", "")).split())[:600]
+    ctx = " ".join(str(d.get("context", "")).split())[:300]
+    if len(sent.split()) < 3:
+        return jsonify(error="Analiz için en az 3 kelimelik bir cümle seç."), 400
+    try:
+        obj = gemini_json(SENT_SYS, SENT_PROMPT.format(sentence=sent, context=(f'Topic/title: "{ctx}"\n' if ctx else "")))
+    except AIError as e:
+        if str(e) == "NO_KEY":
+            return jsonify(error="Cümle analizi için Gemini API anahtarı gerekir.", no_key=True), 400
+        return jsonify(error=str(e)), 502
+    return jsonify(obj)
+
+
+@app.post("/api/ai/test")
+def api_ai_test():
+    key = gemini_key()
+    if not key:
+        return jsonify(error="Henüz anahtar kaydedilmemiş."), 400
+    try:
+        models = list_models(key)
+        cur = get_setting("gemini_model")
+        if not cur or cur not in models:
+            cur = pick_model(models)
+            set_setting("gemini_model", cur)
+        return jsonify(ok=True, model=cur, models=sorted(models))
+    except AIError as e:
+        return jsonify(error=str(e)), 502
+
+
+@app.route("/settings", methods=["GET", "POST"])
+def settings():
+    msg = None
+    if request.method == "POST":
+        act = request.form.get("action")
+        if act == "save_key":
+            k = request.form.get("key", "").strip()
+            if len(k) < 20 or " " in k:
+                msg = "Anahtar geçersiz görünüyor."
+            else:
+                set_setting("gemini_key", k)
+                set_setting("gemini_model", "")  # yeni anahtarla modeli yeniden seç
+                msg = "Anahtar kaydedildi. Aşağıdan bağlantıyı test et."
+        elif act == "delete_key":
+            set_setting("gemini_key", "")
+            set_setting("gemini_model", "")
+            msg = "Anahtar silindi."
+        elif act == "save_model":
+            set_setting("gemini_model", request.form.get("model", "").strip())
+            msg = "Model kaydedildi."
+    k = gemini_key()
+    return render_template("settings.html", msg=msg, has_key=bool(k), from_env=bool(os.environ.get("GEMINI_API_KEY")),
+                           tail=(k[-4:] if k else ""), model=get_setting("gemini_model") or "", page="settings")
+
+
+# ------------------------------------------------------ my words / notebook
+@app.get("/api/words")
+def api_words():
+    return jsonify([dict(r) for r in db().execute("SELECT * FROM my_words ORDER BY id DESC")])
+
+
+@app.post("/api/words")
+def api_words_add():
+    d = request.get_json(force=True)
+    w = clean_word(d.get("word", ""))
+    if not w:
+        return jsonify(error="Kelime boş"), 400
+    meaning = " — ".join(x for x in [str(d.get("meaning_tr", "")).strip(), str(d.get("meaning_en", "")).strip()] if x)
+    db().execute("""INSERT INTO my_words(word,pos,meaning,context,question_id) VALUES(?,?,?,?,?)
+                    ON CONFLICT(word) DO UPDATE SET meaning=excluded.meaning, context=excluded.context,
+                    question_id=excluded.question_id""",
+                 (w.lower(), str(d.get("pos", ""))[:30], meaning[:400] or "(anlam eklenmedi)",
+                  " ".join(str(d.get("context", "")).split())[:500], d.get("question_id")))
+    db().commit()
+    return jsonify(ok=True)
+
+
+@app.delete("/api/words/<int:wid>")
+def api_words_del(wid):
+    db().execute("DELETE FROM my_words WHERE id=?", (wid,))
+    db().commit()
+    return jsonify(ok=True)
+
+
+@app.post("/api/myvocab/<int:wid>")
+def api_myvocab(wid):
+    db().execute("UPDATE my_words SET known=? WHERE id=?", (1 if request.get_json(force=True).get("known") else 0, wid))
+    db().commit()
+    return jsonify(ok=True)
+
+
+@app.post("/api/sentences")
+def api_sentences_add():
+    d = request.get_json(force=True)
+    s = " ".join(str(d.get("sentence", "")).split())[:600]
+    if not s:
+        return jsonify(error="Cümle boş"), 400
+    db().execute("INSERT INTO saved_sentences(question_id,sentence,analysis,note) VALUES(?,?,?,?)",
+                 (d.get("question_id"), s, json.dumps(d.get("analysis") or {}, ensure_ascii=False), str(d.get("note", ""))[:500]))
+    db().commit()
+    return jsonify(ok=True)
+
+
+@app.delete("/api/sentences/<int:sid>")
+def api_sentences_del(sid):
+    db().execute("DELETE FROM saved_sentences WHERE id=?", (sid,))
+    db().commit()
+    return jsonify(ok=True)
+
+
+@app.route("/notebook")
+def notebook():
+    words = [dict(r) for r in db().execute("SELECT * FROM my_words ORDER BY id DESC")]
+    sents = []
+    for r in db().execute("SELECT * FROM saved_sentences ORDER BY id DESC"):
+        x = dict(r)
+        try:
+            x["analysis"] = json.loads(x["analysis"] or "{}")
+        except ValueError:
+            x["analysis"] = {}
+        sents.append(x)
+    return render_template("notebook.html", words=words, sents=sents, page="notebook")
+
+
+@app.route("/vocabulary/my")
+def vocab_my():
+    rows = db().execute("SELECT id, word, meaning, context AS example, known FROM my_words ORDER BY id DESC").fetchall()
+    allm = [r["meaning"] for r in db().execute("SELECT meaning FROM vocab")] + [r["meaning"] for r in rows]
+    return render_template("vocab_set.html", n="my", title="⭐ Benim Kelimelerim", api="/api/myvocab/",
+                           words=[dict(r) for r in rows], all_meanings=allm, page="vocab")
 
 
 # --------------------------------------------------------------- admin

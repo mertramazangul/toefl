@@ -36,6 +36,8 @@
         <div class="qtitle">{{ q.title }}</div>
         <div class="chips2">{% for c in q.chips %}<span>{{ c }}</span>{% endfor %}{% if q.tries %}<span>{{ q.tries }}× çözüldü</span>{% endif %}</div>
       </a>
+      {% if q.task in ['daily_life','passage','choose_response','conversation','announcement','academic_talk'] %}
+      <div class="qreview"><a class="pill" href="{{ url_for('player', qid=q.id, review=1) }}">🔍 İncele &amp; analiz</a></div>{% endif %}
       <div class="qtools">
         <a class="pill" href="{{ url_for('admin_edit', qid=q.id) }}">✎ Düzenle</a>
         <button class="pill del" data-id="{{ q.id }}" data-n="{{ q.tries }}">🗑 Sil</button>

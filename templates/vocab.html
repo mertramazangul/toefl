@@ -2,8 +2,13 @@
 {% block body %}
 <main class="wrap">
   <h1>Vocabulary Builder</h1>
-  <p class="sub">Flashcard ve quiz ile kelime çalış. Kendi kelimelerini eklemek için veritabanındaki <code>vocab</code> tablosunu kullanabilirsin.</p>
+  <p class="sub">Flashcard ve quiz ile kelime çalış.</p>
   <div class="grid g2">
+    <a class="card" href="{{ url_for('vocab_my') }}" style="border-color:var(--brand)">
+      <h3>⭐ Benim Kelimelerim</h3><p>Testlerde bilmediğin kelimeler, geçtiği cümleyle.</p>
+      <div class="row small" style="margin-top:12px"><span>{{ my.k }}/{{ my.n }} biliniyor</span> <span class="sp"></span><a class="pill" href="{{ url_for('notebook') }}">Defterim</a></div>
+      <div class="bar" style="margin-top:6px"><i style="width:{{ (100*my.k/my.n)|round|int if my.n else 0 }}%"></i></div>
+    </a>
     {% for s in sets %}
     <a class="card" href="{{ url_for('vocab_set', n=s.set_no) }}">
       <h3>Vocabulary Set {{ s.set_no }}</h3><p>({{ s.a }} – {{ s.b }})</p>

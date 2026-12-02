@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block body %}
+<main class="wrap" style="max-width:680px">
+  <h1>Ayarlar</h1>
+  <p class="sub">Kelime ve cümle analizi için Gemini API anahtarı.</p>
+  {% if msg %}<div class="card" style="margin-bottom:16px"><b>{{ msg }}</b></div>{% endif %}
+
+  <div class="card">
+    <h3>Gemini API anahtarı</h3>
+    {% if has_key %}
+      <p>✅ Kayıtlı: <code>••••{{ tail }}</code> {% if from_env %}<span class="small">(sunucu ortam değişkeninden)</span>{% endif %}</p>
+      {% if not from_env %}<form method="post" style="margin:0"><input type="hidden" name="action" value="delete_key">
+        <button class="btn sec" onclick="return confirm('Kayıtlı anahtar silinsin mi?')">Anahtarı sil</button></form>{% endif %}
+    {% else %}
+      <p class="small">Henüz anahtar yok. Kelimeler için ücretsiz İngilizce sözlük kullanılır, cümle analizi çalışmaz.</p>
+    {% endif %}
+    <form method="post" style="margin-top:14px">
+      <input type="hidden" name="action" value="save_key">
+      <input class="txt" type="password" name="key" placeholder="{{ 'Yeni anahtar yapıştır (eskisini değiştirir)' if has_key else 'Gemini API anahtarını yapıştır' }}" autocomplete="off">
+      <div class="hint">Anahtar yalnızca sunucuda saklanır, sayfaya geri gönderilmez. Başkasıyla paylaşma, sohbete de yazma.
+        Anahtarı <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="text-decoration:underline">Google AI Studio</a> sayfasından oluşturabilirsin.</div>
+      <button class="btn" style="margin-top:10px">Kaydet</button>
+    </form>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <h3>Bağlantı ve model</h3>
+    <p class="small">Test, anahtarınla kullanılabilen modelleri listeler ve uygun bir Flash modelini otomatik seçer.</p>
+    <div class="row"><button class="btn" id="test" {{ 'disabled' if not has_key }}>Bağlantıyı test et</button><span id="res" class="small"></span></div>
+    <form method="post" id="mf" style="margin-top:12px;display:none"><input type="hidden" name="action" value="save_model">
+      <label class="small">Model</label>
+      <select class="txt" name="model" id="models"></select>
+      <button class="btn sec">Modeli kaydet</button></form>
+    <p class="small" style="margin-top:12px">Şu anki model: <b>{{ model or 'henüz seçilmedi' }}</b></p>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <h3>Gizlilik</h3>
+    <p class="small" style="margin:0">Analiz için yalnızca tıkladığın kelime ve içinde geçtiği cümle Google'a gönderilir. Aynı kelime/cümle tekrar istendiğinde önbellekten gelir, ek istek yapılmaz.</p>
+  </div>
+</main>
+<script>
+document.getElementById('test').onclick=async()=>{
+  const res=document.getElementById('res');res.textContent='Test ediliyor…';res.className='small';
+  const r=await fetch('/api/ai/test',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const d=await r.json();
+  if(!r.ok){res.textContent=d.error;res.className='small err';return}
+  res.textContent='✅ Bağlandı. Seçili model: '+d.model;
+  const s=document.getElementById('models');s.innerHTML='';d.models.forEach(m=>{const o=document.createElement('option');o.value=o.textContent=m;if(m===d.model)o.selected=true;s.append(o)});
+  document.getElementById('mf').style.display='';
+};
+</script>
+{% endblock %}

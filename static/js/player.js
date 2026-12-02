@@ -225,10 +225,10 @@
   MODS.mcq = {
     render(body) {
       const listening = C.audio != null;
-      if (C.text) body.append(h('div', { class: 'passage' }, C.title ? h('h3', { style: 'margin-top:0' }, C.title) : '', C.text));
+      if (C.text) { if (C.title) body.append(h('h3', { style: 'margin-top:0' }, C.title)); body.append(h('div', { class: 'passage', id: 'passage' }, C.text)); }
       if (listening) body.append(audioBox(C.audio, Q.task === 'choose_response' ? 'Dinle' : 'Dinle (başlat)'));
       C.questions.forEach((q, i) => body.append(mcqBlock(q, i, body)));
-      if (Q.task === 'choose_response') { /* otomatik oynat */ setTimeout(() => body.querySelector('.audio .btn')?.click(), 400); }
+      if (Q.task === 'choose_response' && !Q.review) { /* otomatik oynat */ setTimeout(() => body.querySelector('.audio .btn')?.click(), 400); }
     },
     collect: () => [...document.querySelectorAll('.qblock')].map(b => { const o = [...b.querySelectorAll('.opt')]; const i = o.findIndex(x => x.classList.contains('sel')); return i < 0 ? null : i; }),
     result(body, res) {
@@ -241,9 +241,19 @@
         if (d.explain) b.append(h('div', { class: 'explain' }, d.explain));
       });
       if (C.notes) body.append(h('div', { class: 'small', style: 'margin-top:14px' }, '📝 ' + C.notes));
+      // kelime / cümle analizi: metin, soru kökleri ve şıklar tıklanabilir olur
+      const ps = document.getElementById('passage');
+      if (ps && C.text) makeInteractive(ps, C.text);
+      document.querySelectorAll('.qblock').forEach((b, i) => {
+        const q = C.questions[i], h4 = b.querySelector('h4');
+        if (h4 && q) { const pre = C.questions.length > 1 ? (i + 1) + '. ' : ''; h4.innerHTML = ''; h4.append(pre); const sp = h('span'); h4.append(sp); makeInteractive(sp, q.q); }
+        b.querySelectorAll('.opt').forEach((o, j) => { const t = o.querySelector('span:last-child'); if (t && q) makeInteractive(t, q.options[j], { sent: false }); });
+      });
       if (C.audio != null) {
         const t = typeof C.audio === 'string' ? C.audio : C.audio.map(l => l.s + ': ' + l.t).join('\n');
-        body.append(h('details', { class: 'qblock' }, h('summary', { class: 'small' }, 'Transkripti göster'), h('div', { class: 'passage small', style: 'margin-top:8px' }, t)));
+        const tr = h('div', { class: 'passage small', style: 'margin-top:8px' });
+        makeInteractive(tr, t);
+        body.append(h('details', { class: 'qblock', open: '' }, h('summary', { class: 'small' }, 'Transkript'), tr));
       }
     }
   };
@@ -368,6 +378,109 @@
   Object.defineProperty(MODS, 'listen_repeat', { get: () => (MODS._lr = MODS._lr || speakingModule(true)) });
   Object.defineProperty(MODS, 'interview', { get: () => (MODS._iv = MODS._iv || speakingModule(false)) });
 
+  // ------------------------------------------------ kelime / cümle analizi
+  const SAVED = new Set();
+  fetch('/api/words').then(r => r.json()).then(a => a.forEach(w => SAVED.add(w.word.toLowerCase()))).catch(() => { });
+  const SENT_RE = /[^.!?\n]+(?:[.!?]+["')\]]*)?|\n+|[.!?]+/g;
+  function makeInteractive(el, text, opts) {
+    el.innerHTML = ''; el.classList.add('inter');
+    (String(text).match(SENT_RE) || [String(text)]).forEach(p => {
+      if (/^\n+$/.test(p)) { el.append(document.createTextNode(p)); return; }
+      const sent = h('span', { class: 'sent' }), full = p.trim();
+      p.split(/([A-Za-z][A-Za-z'’-]*)/).forEach(tok => {
+        if (/^[A-Za-z]/.test(tok)) {
+          const w = h('span', { class: 'w' + (SAVED.has(tok.toLowerCase()) ? ' saved' : '') }, tok);
+          w.dataset.s = full; sent.append(w);
+        } else sent.append(document.createTextNode(tok));
+      });
+      if ((!opts || opts.sent !== false) && full.split(/\s+/).length >= 3) {
+        const b = h('button', { class: 'sa', type: 'button', title: 'Cümleyi analiz et' }, '🔍'); b.dataset.s = full; sent.append(b);
+      }
+      el.append(sent);
+    });
+  }
+  function refreshSaved() { document.querySelectorAll('.w').forEach(w => w.classList.toggle('saved', SAVED.has(w.textContent.toLowerCase()))); }
+  const pop = () => { let p = document.getElementById('ai-pop'); if (!p) { p = h('div', { id: 'ai-pop', class: 'aipop' }); document.body.append(p); } return p; };
+  const closePop = () => pop().classList.remove('open');
+  async function post(url, body) {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    let d = {}; try { d = await r.json(); } catch (e) { }
+    return { ok: r.ok, d };
+  }
+  function errBox(d) {
+    const e = h('div', {}, h('div', { class: 'err' }, d.error || 'Bir hata oluştu'));
+    if (d.no_key) e.append(h('div', { class: 'small', style: 'margin-top:6px' }, h('a', { href: '/settings', style: 'text-decoration:underline' }, 'Ayarlar → Gemini API anahtarı ekle')));
+    return e;
+  }
+  function openPop(title) {
+    const p = pop(); p.innerHTML = ''; p.classList.add('open');
+    p.append(h('div', { class: 'row' }, h('b', { style: 'font-size:19px' }, title), h('span', { class: 'sp' }), h('button', { class: 'xbtn', type: 'button', onclick: closePop }, 'Kapat')));
+    const body = h('div', { style: 'margin-top:10px' }, h('span', { class: 'small' }, 'Yükleniyor…')); p.append(body);
+    return body;
+  }
+  async function addWord(word, d, ctx, btn) {
+    const { ok } = await post('/api/words', { word, pos: d.pos, meaning_tr: d.meaning_tr, meaning_en: d.meaning_en, context: ctx, question_id: Q.id });
+    if (ok) { SAVED.add(word.toLowerCase()); if (d.word) SAVED.add(String(d.word).toLowerCase()); refreshSaved(); if (btn) { btn.textContent = '✓ Defterde'; btn.disabled = true; } }
+  }
+  async function showWord(word, sent) {
+    const body = openPop(word);
+    const { ok, d } = await post('/api/ai/word', { word, sentence: sent });
+    body.innerHTML = '';
+    if (!ok) { body.append(errBox(d)); return; }
+    const lemma = (d.lemma || word).toLowerCase();
+    body.append(
+      h('div', { class: 'small' }, [d.pos, lemma !== word.toLowerCase() ? 'kök: ' + lemma : ''].filter(Boolean).join(' · ')),
+      d.meaning_tr ? h('div', { style: 'font-size:20px;font-weight:700;margin:6px 0' }, d.meaning_tr) : '',
+      h('div', {}, d.meaning_en || ''),
+      (d.synonyms && d.synonyms.length) ? h('div', { class: 'small', style: 'margin-top:6px' }, 'Eş anlamlı: ' + d.synonyms.join(', ')) : '',
+      d.note ? h('div', { class: 'explain' }, '💡 ' + d.note) : '',
+      d.warning ? h('div', { class: 'small err', style: 'margin-top:6px' }, d.warning + ' (sözlük sonucu gösteriliyor)') : '',
+      d.source === 'dictionary' ? h('div', { class: 'small', style: 'margin-top:6px' }, 'İngilizce sözlük sonucu. Türkçe ve bağlama göre açıklama için ', h('a', { href: '/settings', style: 'text-decoration:underline' }, 'Gemini anahtarı ekle'), '.') : '',
+      h('div', { class: 'small', style: 'margin:10px 0 4px' }, '“' + sent + '”'));
+    const b = h('button', { class: 'btn', type: 'button' }, SAVED.has(lemma) ? '✓ Defterde' : '⭐ Kelime defterime ekle');
+    if (SAVED.has(lemma)) b.disabled = true; else b.onclick = () => addWord(lemma, { ...d, word }, sent, b);
+    body.append(b);
+  }
+  async function showSentence(sent) {
+    const body = openPop('Cümle analizi');
+    const { ok, d } = await post('/api/ai/sentence', { sentence: sent, context: C.title || '' });
+    body.innerHTML = '';
+    if (!ok) { body.append(errBox(d)); return; }
+    body.append(h('div', { class: 'small', style: 'margin-bottom:8px' }, '“' + sent + '”'),
+      h('div', { style: 'font-size:17px;font-weight:700' }, d.translation_tr || ''),
+      d.simple_en ? h('div', { style: 'margin:8px 0' }, h('span', { class: 'small' }, 'Daha basit: '), d.simple_en) : '');
+    if (d.structure && d.structure.length) body.append(h('ul', { style: 'margin:8px 0;padding-left:20px' }, d.structure.map(x => h('li', {}, x))));
+    if (d.hard_words && d.hard_words.length) {
+      const box = h('div', { style: 'margin:8px 0' }, h('div', { class: 'small' }, 'Zor kelimeler:'));
+      d.hard_words.forEach(w => {
+        const add = h('button', { class: 'xbtn', type: 'button', style: 'margin-left:8px;background:var(--brand-l);color:var(--brand)' }, '⭐ ekle');
+        add.onclick = () => addWord(String(w.word).toLowerCase(), { meaning_tr: w.meaning_tr, word: w.word }, sent, add);
+        box.append(h('div', {}, h('b', {}, w.word), ' — ' + (w.meaning_tr || ''), add));
+      });
+      body.append(box);
+    }
+    if (d.tip) body.append(h('div', { class: 'explain' }, '💡 ' + d.tip));
+    const save = h('button', { class: 'btn', type: 'button', style: 'margin-top:10px' }, '📓 Cümle defterime kaydet');
+    save.onclick = async () => { const r = await post('/api/sentences', { question_id: Q.id, sentence: sent, analysis: d }); if (r.ok) { save.textContent = '✓ Kaydedildi'; save.disabled = true; } };
+    body.append(save);
+  }
+  document.addEventListener('click', e => {
+    const w = e.target.closest('.w');
+    if (w && w.closest('.inter')) { showWord(w.textContent, w.dataset.s); return; }
+    const b = e.target.closest('.sa');
+    if (b) showSentence(b.dataset.s);
+  });
+
+  // ------------------------------------------------ inceleme modu (çözülmüş soruya geri dön)
+  function startReview() {
+    const { body, foot } = shell(); mod = MODS.mcq; submitted = true;
+    document.getElementById('timer').style.display = 'none';
+    mod.render(body);
+    mod.result(body, { score: null, max: 0, details: Q.review });
+    body.prepend(h('div', { class: 'small', style: 'margin-bottom:12px' }, '🔍 İnceleme modu: bir kelimeye tıkla, cümlenin sonundaki 🔍 ile cümleyi analiz et.'));
+    foot.append(h('a', { class: 'btn sec', href: Q.back }, '← Liste'));
+  }
+
   window.addEventListener('beforeunload', () => synth && synth.cancel());
-  intro();
+  Q.review ? startReview() : intro();
 })();

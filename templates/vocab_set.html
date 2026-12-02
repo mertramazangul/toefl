@@ -1,14 +1,14 @@
 {% extends "base.html" %}
 {% block body %}
 <main class="wrap" style="max-width:620px">
-  <div class="row"><a class="btn sec" href="{{ url_for('vocab_page') }}">← Back</a><b class="sp" style="text-align:center">Vocabulary Set {{ n }}</b><span class="pill" id="prog"></span></div>
+  <div class="row"><a class="btn sec" href="{{ url_for('vocab_page') }}">← Back</a><b class="sp" style="text-align:center">{{ title or ('Vocabulary Set ' ~ n) }}</b><span class="pill" id="prog"></span></div>
   <div class="tabs" style="justify-content:center"><button class="tab on" id="t-cards">Flashcards</button><button class="tab" id="t-quiz">Quiz</button></div>
   <div id="area"></div>
 </main>
 <script>
 const WORDS={{ words|tojson }}, MEANINGS={{ all_meanings|tojson }};
 const area=document.getElementById('area');let mode='cards',i=0,qScore=0;
-const post=(id,k)=>fetch('/api/vocab/'+id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({known:k})});
+const post=(id,k)=>fetch({{ (api or '/api/vocab/')|tojson }}+id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({known:k})});
 const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 function prog(){document.getElementById('prog').textContent=WORDS.filter(w=>w.known).length+'/'+WORDS.length}
 function cards(){

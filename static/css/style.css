@@ -145,3 +145,14 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding
 .edit-mode .qc{border-style:dashed}
 .empty{grid-column:1/-1;text-align:center;padding:30px}
 .tab small{opacity:.7}
+/* kelime / cümle analizi */
+.inter .w{cursor:pointer;border-radius:3px;padding:0 1px}
+.inter .w:hover{background:var(--brand-l);color:var(--brand)}
+.inter .w.saved{background:#fde68a;color:#1f2330}
+.sa{border:0;background:none;cursor:pointer;opacity:.35;font-size:12px;padding:0 3px;vertical-align:baseline}
+.sa:hover{opacity:1}
+.aipop{position:fixed;left:50%;bottom:0;transform:translate(-50%,110%);width:min(660px,100%);background:var(--card);border:1px solid var(--line);border-radius:16px 16px 0 0;box-shadow:0 -10px 32px rgba(0,0,0,.2);padding:16px 18px 22px;z-index:60;max-height:72vh;overflow:auto;transition:transform .25s}
+.aipop.open{transform:translate(-50%,0)}
+.opt .w{pointer-events:auto}
+.qreview{padding:0 14px 12px}
+.qreview .pill{font-size:12px}
