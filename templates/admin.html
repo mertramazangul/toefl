@@ -1,23 +1,31 @@
 {% extends "base.html" %}
 {% block body %}
 <main class="wrap">
-  <h1>İçerik ekle</h1>
-  <p class="sub">Kendi sorularını JSON olarak yapıştır. Her soru <code>{"task": "...", "content": {...}}</code> biçimindedir; liste de verebilirsin.</p>
-  {% if msg %}<div class="card" style="margin-bottom:16px"><b>{{ msg }}</b></div>{% endif %}
-  <div class="card"><form method="post">
-    <textarea name="payload" placeholder='[{"task":"daily_life","content":{...}}]' style="min-height:220px;font-family:monospace;font-size:13px"></textarea>
-    <br><br><button class="btn">Ekle</button></form></div>
-  <div class="label">MEVCUT SORU SAYILARI</div>
-  <div class="card"><table>{% for k,n in names.items() %}<tr><td><code>{{ k }}</code></td><td>{{ n }}</td><td>{{ counts.get(k,0) }}</td></tr>{% endfor %}</table></div>
-  <div class="label">İÇERİK BİÇİMLERİ</div>
-  {% raw %}<pre>fill_blanks   {"time":360, "text":"Cities are {{sur|rounding}} ..."}      # {{başlangıç|eksik kısım}}
-daily_life / passage / choose_response / conversation / announcement / academic_talk
-              {"text":"...", "audio":"..." veya [{"s":"A","t":"..."}], "time":300,
-               "questions":[{"q":"...","options":["a","b","c","d"],"answer":0,"explain":"..."}]}
-build_sentence {"items":[{"prompt":"...","sentence":"Could you tell me when it is due?"}]}
-email         {"scenario":"...","instructions":"...","time":420,"min_words":80,"checklist":[...],"model":"..."}
-discussion    {"professor":"...","students":[{"name":"A","text":"..."}],"time":600,"min_words":100,"model":"..."}
-listen_repeat {"sentences":["...", "..."]}
-interview     {"intro":"...","time":45,"questions":["...", "..."]}</pre>{% endraw %}
+  <div class="row"><h1 class="sp">Sorular</h1><a class="btn sec" href="{{ url_for('admin_import') }}">Toplu içe aktar (JSON)</a></div>
+  <p class="sub">Soru ekle, düzenle veya sil. Sorular ilgili bölümün listesine eklenir.</p>
+  {% for g in groups %}
+  <div class="label">{{ g.title|upper }} · {{ g.rows|length }} SORU</div>
+  <div class="card">
+    <div class="row" style="margin-bottom:10px">
+      {% for k,n in g.tasks %}<a class="btn sec" style="padding:8px 14px;font-size:14px" href="{{ url_for('admin_new', task=k) }}">+ {{ n }}</a>{% endfor %}
+    </div>
+    <table>
+      <tr><th>#</th><th>GÖREV</th><th>İÇERİK</th><th>DENEME</th><th></th></tr>
+      {% for r in g.rows %}
+      <tr><td class="small">{{ loop.index }}</td><td><span class="pill">{{ r.task_name }}</span></td>
+        <td>{{ r.preview }}</td><td class="small">{{ r.n }}</td>
+        <td style="white-space:nowrap"><a class="pill" href="{{ url_for('admin_edit', qid=r.id) }}">Düzenle</a>
+          <a class="pill" style="background:var(--bad-l);color:var(--bad);cursor:pointer" onclick="del({{ r.id }}, {{ r.n }})">Sil</a></td></tr>
+      {% else %}<tr><td colspan="5" class="small">Henüz soru yok.</td></tr>{% endfor %}
+    </table>
+  </div>
+  {% endfor %}
 </main>
+<script>
+async function del(id,n){
+  if(!confirm('Bu soru silinsin mi?'+(n?'\n'+n+' deneme kaydı ve ses kayıtları da silinir.':'')+'\nBu işlem geri alınamaz.'))return;
+  const r=await fetch('/api/admin/q/'+id,{method:'DELETE'});
+  if(r.ok)location.reload();else alert('Silinemedi');
+}
+</script>
 {% endblock %}

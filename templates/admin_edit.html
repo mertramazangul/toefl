@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block body %}
+<main class="wrap" style="max-width:820px">
+  <div class="row"><a class="btn sec" href="{{ url_for('admin') }}">← Sorular</a>
+    <h1 class="sp" style="font-size:22px;text-align:center">{{ task_name }} · {{ 'Soruyu düzenle' if qid else 'Yeni soru' }}</h1></div>
+  <div class="card" style="margin-top:16px"><div id="form"></div>
+    <div id="msg" class="err" style="margin-top:12px"></div>
+    <div class="row" style="margin-top:16px"><span class="sp"></span><button class="btn" id="save">Kaydet</button></div>
+  </div>
+</main>
+<script>
+window.TASK={{ task|tojson }}; window.QID={{ qid|tojson }}; window.INIT={{ init|tojson }};
+</script>
+{% raw %}<script>
+const MCQ=['daily_life','passage','choose_response','conversation','announcement','academic_talk'];
+const LISTEN=['choose_response','conversation','announcement','academic_talk'];
+const root=document.getElementById('form');
+const h=(tag,attrs,...kids)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(k==='class')e.className=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(k==='value')e.value=v;else e.setAttribute(k,v)}kids.flat().forEach(c=>e.append(c&&c.nodeType?c:document.createTextNode(c??'')));return e};
+const fld=(label,node,hint)=>h('div',{class:'fld'},h('label',{},label),node,hint?h('div',{class:'hint'},hint):'');
+const area=(v,rows,ph)=>{const t=h('textarea',{style:'min-height:'+(rows*24)+'px',placeholder:ph||''});t.value=v??'';return t};
+const inp=(v,ph,type)=>{const i=h('input',{class:'txt',type:type||'text',placeholder:ph||'',style:'margin:0'});i.value=v??'';return i};
+const lines=t=>t.value.split('\n').map(s=>s.trim()).filter(Boolean);
+const I=INIT||{};
+let collect;
+
+function listEditor(items,mk,addLabel){ // generic add/remove list
+  const box=h('div'),list=h('div');
+  const add=(v)=>{const row=mk(v);const wrap=h('div',{class:'qcard'},row.node,h('button',{class:'xbtn',type:'button',onclick:()=>{wrap.remove();renum()}},'Kaldır'));wrap._get=row.get;list.append(wrap);renum()};
+  const renum=()=>[...list.children].forEach((w,i)=>{const n=w.querySelector('.qn');if(n)n.textContent=(i+1)});
+  (items&&items.length?items:[null]).forEach(add);
+  box.append(list,h('button',{class:'btn sec',type:'button',onclick:()=>add(null)},'+ '+addLabel));
+  box._get=()=>[...list.children].map(w=>w._get());
+  return box;
+}
+
+const B={};
+B.fill_blanks=()=>{
+  const t=area(I.text,9,'Cities are often warmer than the surrounding countryside...'),time=inp(I.time||360,'','number');
+  const info=h('div',{class:'hint'});const upd=()=>{info.textContent=(t.value.match(/\{\{\w+\|\w+\}\}/g)||[]).length+' boşluk'};t.addEventListener('input',upd);
+  const btn=h('button',{class:'btn sec',type:'button',onclick:()=>{
+    const m=t.value.slice(t.selectionStart,t.selectionEnd).match(/^(\s*)(\w{2,})(\s*)$/);
+    if(!m)return alert('Metinden tek bir kelime seç (en az 2 harf), sonra bu düğmeye bas.');
+    const s=t.selectionStart+m[1].length,e=s+m[2].length,w=m[2],k=Math.ceil(w.length/2);
+    t.value=t.value.slice(0,s)+'{{'+w.slice(0,k)+'|'+w.slice(k)+'}}'+t.value.slice(e);upd();}},'Seçili kelimeyi boşluk yap');
+  root.append(fld('Paragraf',t,'Düz metni yaz, sonra bir kelimeyi seçip aşağıdaki düğmeye bas: kelimenin ilk yarısı görünür, ikinci yarısı boşluk olur. Elle de yazabilirsin: {{sur|rounding}}'),
+    h('div',{class:'row'},btn,info),fld('Süre (saniye)',time));upd();
+  collect=()=>({text:t.value.trim(),time:+time.value});
+};
+
+B.mcq=()=>{
+  const listening=LISTEN.includes(TASK),convo=TASK==='conversation';
+  const title=inp(I.title,'Örn: Library notice');
+  let aud='';if(I.audio)aud=typeof I.audio==='string'?I.audio:I.audio.map(l=>l.s+': '+l.t).join('\n');
+  const text=area(I.text,8,'Okuma metni'),audio=area(aud,8,convo?'Student: Hi, Professor...\nAdvisor: Of course...':'Dinletilecek metin'),time=inp(I.time||(listening?'':300),'','number');
+  if(!listening)root.append(fld('Başlık (isteğe bağlı)',title),fld('Metin',text));
+  else root.append(fld('Dinleme metni',audio,convo?'Her satıra "Konuşmacı: cümle" yaz. Konuşmacılar farklı seslerle okunur.':'Tarayıcı bu metni sesli okur. Öğrenci cevaplarken göremez, sonuçta transkript olarak görür.'));
+  if(!listening&&TASK!=='choose_response'){}
+  root.append(fld('Süre (saniye, boş = süresiz)',time));
+  const qs=listEditor(I.questions,q=>{
+    q=q||{};const qt=inp(q.q,'Soru'),ex=inp(q.explain,'Açıklama (isteğe bağlı)'),name='c'+Math.random().toString(36).slice(2);
+    const opts=(q.options&&q.options.length?q.options:['','','','']).map((o,i)=>{const r=h('input',{type:'radio',name,value:i});if(q.answer===i||(q.answer==null&&i===0))r.checked=true;
+      const t=inp(o,'Şık '+'ABCDEF'[i]);return{r,t,row:h('div',{class:'rowf'},r,t)}});
+    const wrap=h('div');opts.forEach(o=>wrap.append(o.row));
+    return{node:h('div',{},h('b',{},'Soru ',h('span',{class:'qn'})),fld('Soru metni',qt),fld('Şıklar (doğru olanı işaretle)',wrap),fld('Açıklama',ex)),
+      get:()=>{const O=opts.filter(o=>o.t.value.trim());const ci=opts.findIndex(o=>o.r.checked);const right=opts[ci];
+        const arr=O.map(o=>o.t.value.trim());let ans=right&&right.t.value.trim()?arr.indexOf(right.t.value.trim()):-1;
+        return{q:qt.value.trim(),options:arr,answer:ans,explain:ex.value.trim()}}}
+  },'Soru ekle');
+  root.append(fld('Sorular',qs));
+  collect=()=>{const o={questions:qs._get()};if(time.value)o.time=+time.value;
+    if(!listening){o.text=text.value.trim();if(title.value.trim())o.title=title.value.trim()}
+    else{o.audio=convo?lines(audio).map(l=>{const i=l.indexOf(':');return i>0?{s:l.slice(0,i).trim(),t:l.slice(i+1).trim()}:{s:'A',t:l}}):audio.value.trim()}
+    return o};
+};
+MCQ.forEach(t=>B[t]=B.mcq);
+
+B.build_sentence=()=>{
+  const time=inp(I.time||360,'','number');
+  const items=listEditor(I.items,it=>{it=it||{};const p=inp(it.prompt,'Bağlam (örn: A student asks about the assignment.)'),s=inp(it.sentence,'Doğru cümle (noktalama dahil)');
+    return{node:h('div',{},h('b',{},'Cümle ',h('span',{class:'qn'})),fld('Bağlam',p),fld('Doğru cümle',s,'Kelimeler boşluklara göre ayrılır ve öğrenciye karışık gösterilir.')),get:()=>({prompt:p.value.trim(),sentence:s.value.trim().replace(/\s+/g,' ')})}},'Cümle ekle');
+  root.append(fld('Cümleler',items),fld('Süre (saniye)',time));
+  collect=()=>({items:items._get(),time:+time.value});
+};
+
+function writing(kind){return()=>{
+  const time=inp(I.time||(kind==='email'?420:600),'','number'),minw=inp(I.min_words||(kind==='email'?80:100),'','number');
+  const chk=area((I.checklist||[]).join('\n'),5,'Her satıra bir madde'),model=area(I.model,7,'Örnek cevap (isteğe bağlı)');
+  let first,students;
+  if(kind==='email'){const sc=inp(I.scenario,'Durum'),ins=area(I.instructions,3,'Yönerge');
+    root.append(fld('Durum',sc),fld('Yönerge',ins));first=()=>({scenario:sc.value.trim(),instructions:ins.value.trim()})}
+  else{const pr=area(I.professor,4,'Profesörün sorusu');
+    students=listEditor(I.students,s=>{s=s||{};const n=inp(s.name,'Ad'),t=area(s.text,3,'Görüşü');return{node:h('div',{},h('b',{},'Öğrenci ',h('span',{class:'qn'})),fld('Ad',n),fld('Görüş',t)),get:()=>({name:n.value.trim(),text:t.value.trim()})}},'Öğrenci ekle');
+    root.append(fld('Profesör',pr),fld('Öğrenci yanıtları',students));first=()=>({professor:pr.value.trim(),students:students._get().filter(s=>s.text)})}
+  root.append(fld('Asgari kelime sayısı',minw),fld('Süre (saniye)',time),fld('Kontrol listesi',chk,'Cevabı gönderdikten sonra gösterilir.'),fld('Örnek cevap',model));
+  collect=()=>({...first(),min_words:+minw.value,time:+time.value,checklist:lines(chk),model:model.value.trim()});
+}}
+B.email=writing('email');B.discussion=writing('discussion');
+
+B.listen_repeat=()=>{const s=area((I.sentences||[]).join('\n'),8,'Her satıra bir cümle');
+  root.append(fld('Cümleler',s,'Her satır ayrı bir cümledir. Tarayıcı okur, sen mikrofona tekrar edersin.'));collect=()=>({sentences:lines(s)})};
+B.interview=()=>{const intro=inp(I.intro,'Örn: An interviewer will ask you four questions...'),q=area((I.questions||[]).join('\n'),6,'Her satıra bir soru'),time=inp(I.time||45,'','number');
+  root.append(fld('Giriş metni',intro),fld('Sorular',q,'Her satır ayrı bir soru.'),fld('Her cevap için süre (saniye)',time));
+  collect=()=>({intro:intro.value.trim(),questions:lines(q),time:+time.value})};
+
+B[TASK]();
+document.getElementById('save').onclick=async()=>{
+  const msg=document.getElementById('msg');msg.textContent='';
+  const url=QID?'/api/admin/q/'+QID:'/api/admin/q';
+  const r=await fetch(url,{method:QID?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task:TASK,content:collect()})});
+  const d=await r.json();
+  if(!r.ok){msg.textContent=d.error||'Kaydedilemedi';return}
+  location.href='/admin';
+};
+</script>{% endraw %}
+{% endblock %}

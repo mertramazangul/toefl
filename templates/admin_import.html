@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block body %}
+<main class="wrap">
+  <a class="btn sec" href="{{ url_for('admin') }}">← Sorular</a><h1 style="margin-top:14px">Toplu içe aktar (JSON)</h1>
+  <p class="sub">Kendi sorularını JSON olarak yapıştır. Her soru <code>{"task": "...", "content": {...}}</code> biçimindedir; liste de verebilirsin.</p>
+  {% if msg %}<div class="card" style="margin-bottom:16px"><b>{{ msg }}</b></div>{% endif %}
+  <div class="card"><form method="post">
+    <textarea name="payload" placeholder='[{"task":"daily_life","content":{...}}]' style="min-height:220px;font-family:monospace;font-size:13px"></textarea>
+    <br><br><button class="btn">Ekle</button></form></div>
+  <div class="label">İÇERİK BİÇİMLERİ</div>
+  {% raw %}<pre>fill_blanks   {"time":360, "text":"Cities are {{sur|rounding}} ..."}      # {{başlangıç|eksik kısım}}
+daily_life / passage / choose_response / conversation / announcement / academic_talk
+              {"text":"...", "audio":"..." veya [{"s":"A","t":"..."}], "time":300,
+               "questions":[{"q":"...","options":["a","b","c","d"],"answer":0,"explain":"..."}]}
+build_sentence {"items":[{"prompt":"...","sentence":"Could you tell me when it is due?"}]}
+email         {"scenario":"...","instructions":"...","time":420,"min_words":80,"checklist":[...],"model":"..."}
+discussion    {"professor":"...","students":[{"name":"A","text":"..."}],"time":600,"min_words":100,"model":"..."}
+listen_repeat {"sentences":["...", "..."]}
+interview     {"intro":"...","time":45,"questions":["...", "..."]}</pre>{% endraw %}
+</main>
+{% endblock %}

@@ -443,27 +443,171 @@ def mock_result():
 
 
 # --------------------------------------------------------------- admin
-@app.route("/admin", methods=["GET", "POST"])
+LISTENING_TASKS = {"choose_response", "conversation", "announcement", "academic_talk"}
+
+
+def _int(v, default=0):
+    try:
+        return max(0, int(v))
+    except (TypeError, ValueError):
+        return default
+
+
+def validate_content(task, c):
+    """Soru içeriğini doğrular ve temizlenmiş halini döndürür; hata varsa ValueError."""
+    if task not in TASK_SKILL:
+        raise ValueError("Geçersiz görev türü")
+    if not isinstance(c, dict):
+        raise ValueError("İçerik geçersiz")
+
+    def need(cond, msg):
+        if not cond:
+            raise ValueError(msg)
+
+    for k in ("time", "min_words"):
+        if k in c:
+            c[k] = _int(c[k])
+    if task == "fill_blanks":
+        _, bl = parse_blanks(c.get("text", ""))
+        need(bl, "Metinde en az bir boşluk olmalı: {{başlangıç|eksik kısım}}")
+    elif task in MCQ_TASKS:
+        qs = c.get("questions")
+        need(isinstance(qs, list) and qs, "En az bir soru ekle")
+        for i, q in enumerate(qs, 1):
+            need(str(q.get("q", "")).strip(), f"{i}. sorunun metni boş")
+            opts = q.get("options")
+            need(isinstance(opts, list) and len(opts) >= 2 and all(str(o).strip() for o in opts),
+                 f"{i}. soruda en az 2 dolu şık olmalı")
+            need(isinstance(q.get("answer"), int) and 0 <= q["answer"] < len(opts), f"{i}. soruda doğru şık seçilmeli")
+        if task in LISTENING_TASKS:
+            need(c.get("audio"), "Dinleme metni boş")
+        else:
+            need(str(c.get("text", "")).strip(), "Okuma metni boş")
+    elif task == "build_sentence":
+        its = c.get("items")
+        need(isinstance(its, list) and its, "En az bir cümle ekle")
+        for i, it in enumerate(its, 1):
+            need(len(str(it.get("sentence", "")).split()) >= 2, f"{i}. cümle en az 2 kelime olmalı")
+    elif task == "email":
+        need(str(c.get("scenario", "")).strip() and str(c.get("instructions", "")).strip(), "Durum ve yönerge boş olamaz")
+    elif task == "discussion":
+        need(str(c.get("professor", "")).strip(), "Profesör sorusu boş olamaz")
+    elif task == "listen_repeat":
+        need(isinstance(c.get("sentences"), list) and c["sentences"], "En az bir cümle ekle")
+    elif task == "interview":
+        need(isinstance(c.get("questions"), list) and c["questions"], "En az bir soru ekle")
+    return c
+
+
+def preview_text(task, c):
+    try:
+        if task == "fill_blanks":
+            return re.sub(r"\{\{(\w+)\|(\w+)\}\}", lambda m: m.group(1) + m.group(2), c["text"])[:90]
+        if task in MCQ_TASKS:
+            a = c.get("audio")
+            a = a if isinstance(a, str) else (a[0]["t"] if a else "")
+            return (c.get("title") or c.get("text") or a or c["questions"][0]["q"])[:90]
+        if task == "build_sentence":
+            return c["items"][0]["sentence"][:90]
+        if task == "email":
+            return c["scenario"][:90]
+        if task == "discussion":
+            return c["professor"][:90]
+        if task == "listen_repeat":
+            return c["sentences"][0][:90]
+        if task == "interview":
+            return c["questions"][0][:90]
+    except Exception:
+        pass
+    return "(boş)"
+
+
+@app.route("/admin")
 def admin():
+    bm = best_map()
+    groups = []
+    for key, s in SKILLS.items():
+        rows = []
+        for q in skill_questions(key):
+            r = db().execute("SELECT content FROM questions WHERE id=?", (q["id"],)).fetchone()
+            rows.append({"id": q["id"], "task": q["task"], "task_name": TASK_NAMES[q["task"]],
+                         "preview": preview_text(q["task"], json.loads(r["content"])), "n": bm.get(q["id"], (None, 0))[1]})
+        groups.append({"key": key, "title": s["title"], "tasks": s["tasks"], "rows": rows})
+    return render_template("admin.html", groups=groups, page="admin")
+
+
+@app.route("/admin/new/<task>")
+def admin_new(task):
+    if task not in TASK_SKILL:
+        abort(404)
+    return render_template("admin_edit.html", task=task, task_name=TASK_NAMES[task], qid=None, init=None, page="admin")
+
+
+@app.route("/admin/edit/<int:qid>")
+def admin_edit(qid):
+    row = db().execute("SELECT * FROM questions WHERE id=?", (qid,)).fetchone()
+    if not row:
+        abort(404)
+    return render_template("admin_edit.html", task=row["task"], task_name=TASK_NAMES[row["task"]], qid=qid,
+                           init=json.loads(row["content"]), page="admin")
+
+
+@app.post("/api/admin/q")
+def api_admin_create():
+    d = request.get_json(force=True)
+    try:
+        c = validate_content(d.get("task"), d.get("content"))
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    cur = db().execute("INSERT INTO questions(skill,task,content) VALUES(?,?,?)",
+                       (TASK_SKILL[d["task"]], d["task"], json.dumps(c, ensure_ascii=False)))
+    db().commit()
+    return jsonify(id=cur.lastrowid)
+
+
+@app.put("/api/admin/q/<int:qid>")
+def api_admin_update(qid):
+    row = db().execute("SELECT task FROM questions WHERE id=?", (qid,)).fetchone()
+    if not row:
+        return jsonify(error="bulunamadı"), 404
+    try:
+        c = validate_content(row["task"], request.get_json(force=True).get("content"))
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    db().execute("UPDATE questions SET content=? WHERE id=?", (json.dumps(c, ensure_ascii=False), qid))
+    db().commit()
+    return jsonify(ok=True)
+
+
+@app.delete("/api/admin/q/<int:qid>")
+def api_admin_delete(qid):
+    ids = [r["id"] for r in db().execute("SELECT id FROM attempts WHERE question_id=?", (qid,))]
+    for aid in ids:
+        for f in UPLOADS.glob(f"{aid}_*"):
+            f.unlink(missing_ok=True)
+    db().execute("DELETE FROM attempts WHERE question_id=?", (qid,))
+    db().execute("DELETE FROM questions WHERE id=?", (qid,))
+    db().commit()
+    return jsonify(ok=True)
+
+
+@app.route("/admin/import", methods=["GET", "POST"])
+def admin_import():
     msg = None
     if request.method == "POST":
         try:
             items = json.loads(request.form["payload"])
             if isinstance(items, dict):
                 items = [items]
-            n = 0
-            for it in items:
-                if it["task"] not in TASK_SKILL or not isinstance(it["content"], dict):
-                    raise ValueError(f"geçersiz görev türü: {it.get('task')}")
+            clean = [(it["task"], validate_content(it["task"], it["content"])) for it in items]
+            for task, c in clean:
                 db().execute("INSERT INTO questions(skill,task,content) VALUES(?,?,?)",
-                             (TASK_SKILL[it["task"]], it["task"], json.dumps(it["content"], ensure_ascii=False)))
-                n += 1
+                             (TASK_SKILL[task], task, json.dumps(c, ensure_ascii=False)))
             db().commit()
-            msg = f"{n} soru eklendi."
+            msg = f"{len(clean)} soru eklendi."
         except Exception as e:  # noqa
             msg = f"Hata: {e}"
-    counts = db().execute("SELECT task, COUNT(*) n FROM questions GROUP BY task").fetchall()
-    return render_template("admin.html", msg=msg, counts={r["task"]: r["n"] for r in counts}, names=TASK_NAMES, page="admin")
+    return render_template("admin_import.html", msg=msg, page="admin")
 
 
 if __name__ == "__main__":
