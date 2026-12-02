@@ -20,7 +20,9 @@ const fld=(label,node,hint)=>h('div',{class:'fld'},h('label',{},label),node,hint
 const area=(v,rows,ph)=>{const t=h('textarea',{style:'min-height:'+(rows*24)+'px',placeholder:ph||''});t.value=v??'';return t};
 const inp=(v,ph,type)=>{const i=h('input',{class:'txt',type:type||'text',placeholder:ph||'',style:'margin:0'});i.value=v??'';return i};
 const lines=t=>t.value.split('\n').map(s=>s.trim()).filter(Boolean);
-const I=INIT||{};
+let draft=null;if(!INIT&&!QID){try{draft=JSON.parse(sessionStorage.getItem('toefl_draft'));sessionStorage.removeItem('toefl_draft')}catch(e){}}
+const I=INIT||draft||{};
+if(draft)root.append(h('div',{class:'card',style:'background:var(--brand-l);margin-bottom:14px'},'📋 Yapıştırdığın metin ayrıştırıldı. Her sorunun ',h('b',{},'doğru şıkkını'),' işaretle, sonra Kaydet.'));
 let collect;
 
 function listEditor(items,mk,addLabel){ // generic add/remove list
@@ -56,19 +58,22 @@ B.mcq=()=>{
   else root.append(fld('Dinleme metni',audio,convo?'Her satıra "Konuşmacı: cümle" yaz. Konuşmacılar farklı seslerle okunur.':'Tarayıcı bu metni sesli okur. Öğrenci cevaplarken göremez, sonuçta transkript olarak görür.'));
   if(!listening&&TASK!=='choose_response'){}
   root.append(fld('Süre (saniye, boş = süresiz)',time));
+  const notes=inp(I.notes,'Kaynak, test adı, kendi notun...');if(!listening)root.append(fld('Not / kaynak (isteğe bağlı)',notes));
   const qs=listEditor(I.questions,q=>{
     q=q||{};const qt=inp(q.q,'Soru'),ex=inp(q.explain,'Açıklama (isteğe bağlı)'),name='c'+Math.random().toString(36).slice(2);
-    const opts=(q.options&&q.options.length?q.options:['','','','']).map((o,i)=>{const r=h('input',{type:'radio',name,value:i});if(q.answer===i||(q.answer==null&&i===0))r.checked=true;
+    const my=h('select',{class:'txt',style:'margin:0;max-width:200px'},h('option',{value:''},'— yok —'),...[0,1,2,3,4,5].map(i=>h('option',{value:i},'ABCDEF'[i])));if(q.my_answer!=null)my.value=q.my_answer;
+    const opts=(q.options&&q.options.length?q.options:['','','','']).map((o,i)=>{const r=h('input',{type:'radio',name,value:i});if(q.answer===i||(q.answer==null&&i===0&&!draft))r.checked=true;
       const t=inp(o,'Şık '+'ABCDEF'[i]);return{r,t,row:h('div',{class:'rowf'},r,t)}});
     const wrap=h('div');opts.forEach(o=>wrap.append(o.row));
-    return{node:h('div',{},h('b',{},'Soru ',h('span',{class:'qn'})),fld('Soru metni',qt),fld('Şıklar (doğru olanı işaretle)',wrap),fld('Açıklama',ex)),
+    return{node:h('div',{},h('b',{},'Soru ',h('span',{class:'qn'})),fld('Soru metni',qt),fld('Şıklar (doğru olanı işaretle)',wrap),fld('Açıklama',ex),fld('İlk denemedeki cevabın (isteğe bağlı)',my)),
       get:()=>{const O=opts.filter(o=>o.t.value.trim());const ci=opts.findIndex(o=>o.r.checked);const right=opts[ci];
         const arr=O.map(o=>o.t.value.trim());let ans=right&&right.t.value.trim()?arr.indexOf(right.t.value.trim()):-1;
-        return{q:qt.value.trim(),options:arr,answer:ans,explain:ex.value.trim()}}}
+        const o2={q:qt.value.trim(),options:arr,answer:ans,explain:ex.value.trim()};if(my.value!==''){const mo=opts[+my.value];const mi=mo?arr.indexOf(mo.t.value.trim()):-1;if(mi>=0)o2.my_answer=mi}return o2}}
   },'Soru ekle');
   root.append(fld('Sorular',qs));
   collect=()=>{const o={questions:qs._get()};if(time.value)o.time=+time.value;
     if(!listening){o.text=text.value.trim();if(title.value.trim())o.title=title.value.trim()}
+    if(!listening&&notes.value.trim())o.notes=notes.value.trim();
     else{o.audio=convo?lines(audio).map(l=>{const i=l.indexOf(':');return i>0?{s:l.slice(0,i).trim(),t:l.slice(i+1).trim()}:{s:'A',t:l}}):audio.value.trim()}
     return o};
 };

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block body %}
 <main class="wrap">
-  <div class="row"><h1 class="sp">Sorular</h1><a class="btn sec" href="{{ url_for('admin_import') }}">Toplu içe aktar (JSON)</a></div>
+  <div class="row"><h1 class="sp">Sorular</h1><a class="btn" href="{{ url_for('admin_import_reading') }}">📋 Yapıştırarak ekle (Reading)</a><a class="btn sec" href="{{ url_for('admin_import') }}">Toplu içe aktar (JSON)</a></div>
   <p class="sub">Soru ekle, düzenle veya sil. Sorular ilgili bölümün listesine eklenir.</p>
   {% for g in groups %}
   <div class="label">{{ g.title|upper }} · {{ g.rows|length }} SORU</div>

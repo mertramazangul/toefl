@@ -179,6 +179,7 @@ def public_content(task, c):
         for q in c["questions"]:
             q.pop("answer", None)
             q.pop("explain", None)
+            q.pop("my_answer", None)
     elif task == "build_sentence":
         for it in c["items"]:
             words = it.pop("sentence").split()
@@ -210,7 +211,7 @@ def score_answer(task, c, ans):
         for q, a in zip(c["questions"], ans):
             ok = a == q["answer"]
             sc += ok
-            det.append({"ok": ok, "given": a, "correct": q["answer"], "explain": q.get("explain", "")})
+            det.append({"ok": ok, "given": a, "correct": q["answer"], "explain": q.get("explain", ""), "first": q.get("my_answer")})
         return sc, len(c["questions"]), det
     if task == "build_sentence":
         ans = (ans or []) + [[]] * len(c["items"])
@@ -534,6 +535,11 @@ def admin():
                          "preview": preview_text(q["task"], json.loads(r["content"])), "n": bm.get(q["id"], (None, 0))[1]})
         groups.append({"key": key, "title": s["title"], "tasks": s["tasks"], "rows": rows})
     return render_template("admin.html", groups=groups, page="admin")
+
+
+@app.route("/admin/import/reading")
+def admin_import_reading():
+    return render_template("admin_import_reading.html", page="admin")
 
 
 @app.route("/admin/new/<task>")

@@ -237,8 +237,10 @@
         const d = res.details[i], o = b.querySelectorAll('.opt');
         o[d.correct].classList.add('ok');
         if (d.given != null && !d.ok) o[d.given].classList.add('bad');
+        if (d.first != null) b.append(h('div', { class: 'explain' }, 'İlk denemedeki cevabın: ' + 'ABCDEF'[d.first] + (d.first === d.correct ? ' ✓' : ' ✗')));
         if (d.explain) b.append(h('div', { class: 'explain' }, d.explain));
       });
+      if (C.notes) body.append(h('div', { class: 'small', style: 'margin-top:14px' }, '📝 ' + C.notes));
       if (C.audio != null) {
         const t = typeof C.audio === 'string' ? C.audio : C.audio.map(l => l.s + ': ' + l.t).join('\n');
         body.append(h('details', { class: 'qblock' }, h('summary', { class: 'small' }, 'Transkripti göster'), h('div', { class: 'passage small', style: 'margin-top:8px' }, t)));

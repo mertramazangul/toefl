@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block body %}
+<main class="wrap" style="max-width:820px">
+  <a class="btn sec" href="{{ url_for('admin') }}">← Sorular</a>
+  <h1 style="margin-top:14px">Yapıştırarak ekle · Reading (Passage)</h1>
+  <p class="sub">Passage'ı ve soruları ilgili kutulara yapıştır. Doğru cevap ve açıklama da yapıştırdığın metinde varsa
+    (<code>正确答案：B</code>, <code>我的答案：A</code>, <code>官方解析</code>) otomatik alınır.</p>
+  <div class="card">
+    <div class="fld"><label>1. Passage (başlık dahil)</label><textarea id="p" placeholder="Smart Textiles&#10;Smart textiles are revolutionizing..."></textarea></div>
+    <div class="fld"><label>2. Sorular (birden fazla soruyu art arda yapıştırabilirsin)</label>
+      <textarea id="q" placeholder="What are phase-change materials designed to do?&#10;A：...&#10;B：..."></textarea>
+      <div class="hint">Birden çok soru için sorular arasına boş satır ya da <code>---</code> koyabilirsin. Açıklama (官方解析) yapıştırıyorsan her sorudan sonra <code>---</code> koy.</div></div>
+    <div class="row"><button class="btn" id="go">Ayrıştır</button><span class="sp"></span></div>
+    <div id="out" style="margin-top:18px"></div>
+  </div>
+</main>
+<script>
+{% raw %}
+const OPT=/^\(?([A-Da-d])\)?\s*[：:.)、．]\s*(.*)$/, MY=/^我的答案\s*[：:]\s*([A-Da-d])/, OK=/^正确答案\s*[：:]\s*([A-Da-d])/, EXP=/^官方解析\s*[：:]?\s*(.*)$/, SEP=/^(-{3,}|={3,}|Q?\d+)$/i;
+const L=s=>'ABCDEF'.indexOf(s.toUpperCase());
+
+function parsePassage(raw){
+  const lines=raw.replace(/\r/g,'').split('\n').map(s=>s.trim());
+  const nonEmpty=lines.filter(Boolean);
+  let title='';
+  if(nonEmpty.length>1&&nonEmpty[0].length<=80&&!/[.!?]$/.test(nonEmpty[0])){title=nonEmpty[0];lines.splice(lines.indexOf(nonEmpty[0]),1)}
+  const hasBlank=lines.some((l,i)=>!l&&i>0&&i<lines.length-1&&lines[i-1]);
+  const paras=[];let cur=[];
+  lines.forEach(l=>{if(l){if(hasBlank)cur.push(l);else paras.push(l)}else if(cur.length){paras.push(cur.join(' '));cur=[]}});
+  if(cur.length)paras.push(cur.join(' '));
+  return{title,text:paras.join('\n\n')};
+}
+
+function parseQuestions(raw){
+  const qs=[];let q=null,mode='stem',stem=[];
+  const start=()=>{q={q:'',options:[],answer:-1,explain:''};qs.push(q);stem=[];mode='stem'};
+  for(let l of raw.replace(/\r/g,'').split('\n').map(s=>s.trim())){
+    if(!l){if(mode==='exp'&&q)q.explain+='\n';continue}
+    if(SEP.test(l)){q=null;mode='stem';continue}
+    let m;
+    if((m=l.match(MY))){if(q)q.my_answer=L(m[1]);continue}
+    if((m=l.match(OK))){if(q)q.answer=L(m[1]);continue}
+    if((m=l.match(EXP))){if(q){mode='exp';q.explain=m[1]||''}continue}
+    if(mode==='exp'){q.explain+=(q.explain&&!q.explain.endsWith('\n')?'\n':'')+l;continue}
+    if((m=l.match(OPT))&&(q||true)){if(!q)start();q.options.push(m[2].trim());mode='opts';continue}
+    if(!q||mode==='opts')start();
+    stem.push(l.replace(/^\s*Q?\d+\s*[.)、．]\s*/,''));q.q=stem.join(' ');
+  }
+  qs.forEach(x=>{x.explain=x.explain.trim()});
+  return qs.filter(x=>x.q&&x.options.length>=2);
+}
+
+document.getElementById('go').onclick=()=>{
+  const out=document.getElementById('out');out.innerHTML='';
+  const ps=parsePassage(document.getElementById('p').value),qs=parseQuestions(document.getElementById('q').value);
+  if(!ps.text.trim()){out.innerHTML='<div class="err">Passage boş.</div>';return}
+  if(!qs.length){out.innerHTML='<div class="err">Soru bulunamadı. Her sorunun altında A：, B：... şıkları olmalı.</div>';return}
+  const content={title:ps.title,text:ps.text,time:Math.max(300,120*qs.length),questions:qs};
+  const esc=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+  const withAns=qs.filter(x=>x.answer>=0).length;
+  out.innerHTML=`<div class="card" style="background:var(--bg)"><b>${esc(ps.title||'(başlık yok)')}</b>
+    <div class="small">${ps.text.split('\n\n').length} paragraf · ${ps.text.split(/\s+/).length} kelime · ${qs.length} soru · ${withAns} tanesinde doğru cevap bulundu</div>
+    ${qs.map((x,i)=>`<div class="qblock"><b>${i+1}. ${esc(x.q)}</b><div class="small">${x.options.map((o,j)=>(j===x.answer?'✅ ':'')+'ABCDEF'[j]+'：'+esc(o)).join('<br>')}</div></div>`).join('')}
+    <br><button class="btn" id="to">Düzenleyiciye aktar →</button></div>`;
+  document.getElementById('to').onclick=()=>{try{sessionStorage.setItem('toefl_draft',JSON.stringify(content))}catch(e){}location.href='/admin/new/passage'};
+};
+{% endraw %}
+</script>
+{% endblock %}
