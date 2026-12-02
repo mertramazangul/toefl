@@ -25,12 +25,14 @@ const I=INIT||draft||{};
 if(draft)root.append(h('div',{class:'card',style:'background:var(--brand-l);margin-bottom:14px'},'📋 Yapıştırdığın metin ayrıştırıldı. Her sorunun ',h('b',{},'doğru şıkkını'),' işaretle, sonra Kaydet.'));
 let collect;
 
-function listEditor(items,mk,addLabel){ // generic add/remove list
+function listEditor(items,mk,addLabel,fixed){ // generic add/remove list; fixed=N -> tam N kart, ekle/kaldır yok
   const box=h('div'),list=h('div');
-  const add=(v)=>{const row=mk(v);const wrap=h('div',{class:'qcard'},row.node,h('button',{class:'xbtn',type:'button',onclick:()=>{wrap.remove();renum()}},'Kaldır'));wrap._get=row.get;list.append(wrap);renum()};
+  const add=(v)=>{const row=mk(v);const wrap=h('div',{class:'qcard'},row.node,fixed?'':h('button',{class:'xbtn',type:'button',onclick:()=>{wrap.remove();renum()}},'Kaldır'));wrap._get=row.get;list.append(wrap);renum()};
   const renum=()=>[...list.children].forEach((w,i)=>{const n=w.querySelector('.qn');if(n)n.textContent=(i+1)});
-  (items&&items.length?items:[null]).forEach(add);
-  box.append(list,h('button',{class:'btn sec',type:'button',onclick:()=>add(null)},'+ '+addLabel));
+  if(fixed){const src=(items||[]).slice(0,fixed);while(src.length<fixed)src.push(null);src.forEach(add)}
+  else (items&&items.length?items:[null]).forEach(add);
+  if(!fixed)box.append(list,h('button',{class:'btn sec',type:'button',onclick:()=>add(null)},'+ '+addLabel));
+  else box.append(list);
   box._get=()=>[...list.children].map(w=>w._get());
   return box;
 }
@@ -50,7 +52,7 @@ B.fill_blanks=()=>{
 };
 
 B.mcq=()=>{
-  const listening=LISTEN.includes(TASK),convo=TASK==='conversation';
+  const listening=LISTEN.includes(TASK),convo=TASK==='conversation',FIX=TASK==='passage';
   const title=inp(I.title,'Örn: Library notice');
   let aud='';if(I.audio)aud=typeof I.audio==='string'?I.audio:I.audio.map(l=>l.s+': '+l.t).join('\n');
   const text=area(I.text,8,'Okuma metni'),audio=area(aud,8,convo?'Student: Hi, Professor...\nAdvisor: Of course...':'Dinletilecek metin'),time=inp(I.time||(listening?'':300),'','number');
@@ -62,15 +64,23 @@ B.mcq=()=>{
   const qs=listEditor(I.questions,q=>{
     q=q||{};const qt=inp(q.q,'Soru'),ex=inp(q.explain,'Açıklama (isteğe bağlı)'),name='c'+Math.random().toString(36).slice(2);
     const my=h('select',{class:'txt',style:'margin:0;max-width:200px'},h('option',{value:''},'— yok —'),...[0,1,2,3,4,5].map(i=>h('option',{value:i},'ABCDEF'[i])));if(q.my_answer!=null)my.value=q.my_answer;
-    const opts=(q.options&&q.options.length?q.options:['','','','']).map((o,i)=>{const r=h('input',{type:'radio',name,value:i});if(q.answer===i||(q.answer==null&&i===0&&!draft))r.checked=true;
+    const base=FIX?(q.options||[]).slice(0,4).concat(['','','','']).slice(0,4):(q.options&&q.options.length?q.options:['','','','']);
+    const opts=base.map((o,i)=>{const r=h('input',{type:'radio',name,value:i});if(q.answer===i||(q.answer==null&&i===0&&!draft))r.checked=true;
       const t=inp(o,'Şık '+'ABCDEF'[i]);return{r,t,row:h('div',{class:'rowf'},r,t)}});
     const wrap=h('div');opts.forEach(o=>wrap.append(o.row));
     return{node:h('div',{},h('b',{},'Soru ',h('span',{class:'qn'})),fld('Soru metni',qt),fld('Şıklar (doğru olanı işaretle)',wrap),fld('Açıklama',ex),fld('İlk denemedeki cevabın (isteğe bağlı)',my)),
       get:()=>{const O=opts.filter(o=>o.t.value.trim());const ci=opts.findIndex(o=>o.r.checked);const right=opts[ci];
         const arr=O.map(o=>o.t.value.trim());let ans=right&&right.t.value.trim()?arr.indexOf(right.t.value.trim()):-1;
         const o2={q:qt.value.trim(),options:arr,answer:ans,explain:ex.value.trim()};if(my.value!==''){const mo=opts[+my.value];const mi=mo?arr.indexOf(mo.t.value.trim()):-1;if(mi>=0)o2.my_answer=mi}return o2}}
-  },'Soru ekle');
-  root.append(fld('Sorular',qs));
+  },'Soru ekle',FIX?5:0);
+  if(FIX){
+    const nq=(I.questions||[]).length,bad=(I.questions||[]).filter(q=>(q.options||[]).length>4).length;
+    root.append(h('div',{class:'card',style:'background:var(--brand-l);margin:12px 0'},'📘 Akademik metin: ',h('b',{},'tam 5 soru'),', her soru ',h('b',{},'4 şıklı'),'.',
+      nq>5?h('div',{class:'err'},'Yapıştırdığın metinde '+nq+' soru vardı; sadece ilk 5 soru alındı.'):'',
+      nq>0&&nq<5?h('div',{class:'err'},'Yapıştırdığın metinde '+nq+' soru vardı; kalan soruları elle doldur.'):'',
+      bad?h('div',{class:'err'},bad+' soruda 4\'ten fazla şık vardı; ilk 4 şık alındı.'):''));
+  }
+  root.append(fld(FIX?'Sorular (5)':'Sorular',qs));
   collect=()=>{const o={questions:qs._get()};if(time.value)o.time=+time.value;
     if(!listening){o.text=text.value.trim();if(title.value.trim())o.title=title.value.trim()}
     if(!listening&&notes.value.trim())o.notes=notes.value.trim();

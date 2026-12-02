@@ -87,6 +87,14 @@ def init_db():
         from seed_data import VOCAB
         for i, (w, m, e) in enumerate(VOCAB):
             con.execute("INSERT INTO vocab(set_no,word,meaning,example) VALUES(?,?,?,?)", (i // 10 + 1, w, m, e))
+    # Eski örnek akademik metinler 4 soruluydu; yeni kurala (5 soru) göre güncelle
+    from seed_data import QUESTIONS as _SEED
+    seed_pass = {q["content"]["title"]: q["content"] for q in _SEED if q["task"] == "passage"}
+    for rid, raw in con.execute("SELECT id, content FROM questions WHERE task='passage'").fetchall():
+        c = json.loads(raw)
+        s = seed_pass.get(c.get("title"))
+        if s and c.get("text") == s["text"] and len(c.get("questions", [])) == 4:
+            con.execute("UPDATE questions SET content=? WHERE id=?", (json.dumps(s, ensure_ascii=False), rid))
     con.commit()
     con.close()
 
@@ -474,6 +482,11 @@ def validate_content(task, c):
     elif task in MCQ_TASKS:
         qs = c.get("questions")
         need(isinstance(qs, list) and qs, "En az bir soru ekle")
+        if task == "passage":  # Read an Academic Passage: sabit 5 soru, her biri 4 şıklı
+            need(len(qs) == 5, f"Akademik metinde tam 5 soru olmalı (şu an {len(qs)})")
+            for i, q in enumerate(qs, 1):
+                need(isinstance(q.get("options"), list) and len(q["options"]) == 4,
+                     f"{i}. soruda tam 4 şık olmalı")
         for i, q in enumerate(qs, 1):
             need(str(q.get("q", "")).strip(), f"{i}. sorunun metni boş")
             opts = q.get("options")

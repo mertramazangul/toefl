@@ -58,8 +58,12 @@ document.getElementById('go').onclick=()=>{
   const content={title:ps.title,text:ps.text,time:Math.max(300,120*qs.length),questions:qs};
   const esc=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
   const withAns=qs.filter(x=>x.answer>=0).length;
+  const warn=[];
+  if(qs.length!==5)warn.push(`Akademik metinde tam 5 soru olmalı, ${qs.length} soru bulundu.`);
+  qs.forEach((x,i)=>{if(x.options.length!==4)warn.push(`${i+1}. soruda ${x.options.length} şık var (4 olmalı).`)});
   out.innerHTML=`<div class="card" style="background:var(--bg)"><b>${esc(ps.title||'(başlık yok)')}</b>
     <div class="small">${ps.text.split('\n\n').length} paragraf · ${ps.text.split(/\s+/).length} kelime · ${qs.length} soru · ${withAns} tanesinde doğru cevap bulundu</div>
+    ${warn.length?`<div class="err" style="margin-top:8px">⚠ ${warn.join('<br>⚠ ')}<br><span class="small">Yine de düzenleyiciye aktarıp orada tamamlayabilirsin.</span></div>`:'<div style="color:var(--ok);font-weight:700;margin-top:8px">✓ 5 soru, hepsi 4 şıklı</div>'}
     ${qs.map((x,i)=>`<div class="qblock"><b>${i+1}. ${esc(x.q)}</b><div class="small">${x.options.map((o,j)=>(j===x.answer?'✅ ':'')+'ABCDEF'[j]+'：'+esc(o)).join('<br>')}</div></div>`).join('')}
     <br><button class="btn" id="to">Düzenleyiciye aktar →</button></div>`;
   document.getElementById('to').onclick=()=>{try{sessionStorage.setItem('toefl_draft',JSON.stringify(content))}catch(e){}location.href='/admin/new/passage'};

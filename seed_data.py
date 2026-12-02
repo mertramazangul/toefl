@@ -92,6 +92,8 @@ add("reading", "passage", {"time": 540, "title": "The Silk Road", "text":
           "Gunpowder and printing presses", "Tea and sugar", "Christianity and glassmaking"),
         Q("According to the passage, why did the Silk Road decline?", "Sea routes became faster and cheaper",
           "The silk supply ran out", "Disease killed all the merchants", "Horses became too expensive"),
+        Q("The word \"devastated\" in paragraph 2 is closest in meaning to:", "severely damaged",
+          "slowly informed", "greatly improved", "carefully studied"),
     ]})
 add("reading", "passage", {"time": 540, "title": "Octopus intelligence", "text":
     "Octopuses are widely regarded as the most intelligent invertebrates. Despite having a lifespan of only one "
@@ -112,6 +114,8 @@ add("reading", "passage", {"time": 540, "title": "Octopus intelligence", "text":
           "very fast", "hidden", "damaged"),
         Q("What is still unknown about octopuses?", "How they match their surroundings despite being colorblind",
           "Whether they can solve puzzles", "How long they live", "Where they lay their eggs"),
+        Q("According to the passage, how quickly can an octopus change its color?", "Within a fraction of a second",
+          "Over several hours", "Only after it hatches", "Once every season"),
     ]})
 
 # -------------------------------------------------------------- LISTENING
