@@ -1,25 +1,72 @@
 {% extends "base.html" %}
 {% block body %}
 <main class="wrap">
-  <div class="row"><a class="btn sec" href="{{ url_for('home') }}">← Back</a><h1 class="sp" style="text-align:center">{{ s.title }}</h1><span class="pill">{{ done }}/{{ qs|length }}</span></div>
+  <div class="row">
+    <a class="btn sec" href="{{ url_for('home') }}">← Back</a>
+    <h1 class="sp" style="text-align:center">{{ s.title }}</h1>
+    <span class="pill">{{ done }}/{{ qs|length }}</span>
+  </div>
+
   <div class="tabs" id="tabs" style="justify-content:center">
-    {% for k,n in s.tasks %}<button class="tab {{ 'on' if loop.first }}" data-t="{{ k }}">{{ n }}</button>{% endfor %}
+    {% for t in tabs %}<button class="tab" data-t="{{ t.key }}">{{ t.icon }} {{ t.name }} <small>({{ t.count }})</small></button>{% endfor %}
   </div>
-  <div class="small" style="margin-bottom:12px"><span id="cnt"></span> QUESTIONS</div>
-  <div class="qgrid">
+
+  <div class="row" style="margin-bottom:6px">
+    <div class="small"><span id="cnt"></span> QUESTIONS</div>
+    <span class="sp"></span>
+    <button class="btn sec" id="editToggle" style="padding:7px 14px;font-size:14px">✎ Düzenle modu</button>
+  </div>
+
+  {% for t in tabs %}
+  <div class="toolbar" data-t="{{ t.key }}">
+    <div class="small" style="margin-bottom:8px">{{ t.hint }}</div>
+    <div class="row">
+      <a class="btn" style="padding:9px 16px;font-size:14px" href="{{ url_for('admin_new', task=t.key) }}">＋ {{ t.add }}</a>
+      {% if t.paste %}<a class="btn sec" style="padding:9px 16px;font-size:14px" href="{{ url_for('admin_import_reading', task=t.key) }}">📋 Yapıştırarak ekle</a>{% endif %}
+    </div>
+  </div>
+  {% endfor %}
+
+  <div class="qlist">
     {% for q in qs %}
-    <a class="qbtn {{ 'done' if q.done }}" data-t="{{ q.task }}" href="{{ url_for('player', qid=q.id) }}">
-      {{ '✓' if q.done else '▶' }} Q{{ q.n }}{% if q.best is not none %} · {{ (q.best*100)|round|int }}%{% endif %}</a>
+    <div class="qc {{ 'done' if q.done }}" data-t="{{ q.task }}" data-id="{{ q.id }}">
+      <a class="qmain" href="{{ url_for('player', qid=q.id) }}">
+        <div class="qtop"><span class="qnum">Q{{ q.n }}</span>
+          {% if q.best is not none %}<span class="qscore">✓ {{ (q.best*100)|round|int }}%</span>{% else %}<span class="qscore new">yeni</span>{% endif %}</div>
+        <div class="qtitle">{{ q.title }}</div>
+        <div class="chips2">{% for c in q.chips %}<span>{{ c }}</span>{% endfor %}{% if q.tries %}<span>{{ q.tries }}× çözüldü</span>{% endif %}</div>
+      </a>
+      <div class="qtools">
+        <a class="pill" href="{{ url_for('admin_edit', qid=q.id) }}">✎ Düzenle</a>
+        <button class="pill del" data-id="{{ q.id }}" data-n="{{ q.tries }}">🗑 Sil</button>
+      </div>
+    </div>
     {% endfor %}
+    <div class="empty small" id="empty" style="display:none">Bu sekmede henüz soru yok. Yukarıdan ekleyebilirsin.</div>
   </div>
+  <div class="small" style="margin-top:28px;text-align:center"><a href="{{ url_for('admin_import') }}" style="text-decoration:underline">JSON ile toplu ekle</a></div>
 </main>
 <script>
-const tabs=[...document.querySelectorAll('.tab')],btns=[...document.querySelectorAll('.qbtn')];
-function sel(t){tabs.forEach(b=>b.classList.toggle('on',b.dataset.t===t));let n=0;
- btns.forEach(b=>{const s=b.dataset.t===t;b.style.display=s?'':'none';n+=s});document.getElementById('cnt').textContent=n;
- try{localStorage.setItem('tab_{{ skill }}',t)}catch(e){}}
+const tabs=[...document.querySelectorAll('.tab')],cards=[...document.querySelectorAll('.qc')],bars=[...document.querySelectorAll('.toolbar')];
+function sel(t){
+  tabs.forEach(b=>b.classList.toggle('on',b.dataset.t===t));let n=0;
+  cards.forEach(c=>{const s=c.dataset.t===t;c.style.display=s?'':'none';n+=s});
+  bars.forEach(b=>b.style.display=b.dataset.t===t?'':'none');
+  document.getElementById('cnt').textContent=n;document.getElementById('empty').style.display=n?'none':'';
+  try{localStorage.setItem('tab_{{ skill }}',t);history.replaceState(null,'','?tab='+t)}catch(e){}
+}
 tabs.forEach(b=>b.onclick=()=>sel(b.dataset.t));
-let s0=null;try{s0=localStorage.getItem('tab_{{ skill }}')}catch(e){}
+const qp=new URLSearchParams(location.search).get('tab');let s0=qp;
+if(!tabs.some(b=>b.dataset.t===s0)){try{s0=localStorage.getItem('tab_{{ skill }}')}catch(e){}}
 sel(tabs.some(b=>b.dataset.t===s0)?s0:tabs[0].dataset.t);
+
+const tog=document.getElementById('editToggle');
+function setEdit(on){document.body.classList.toggle('edit-mode',on);tog.textContent=on?'✓ Düzenlemeyi bitir':'✎ Düzenle modu';tog.classList.toggle('sec',!on);try{sessionStorage.setItem('edit','{{ skill }}'+(on?'1':'0'))}catch(e){}}
+tog.onclick=()=>setEdit(!document.body.classList.contains('edit-mode'));
+document.querySelectorAll('.qtools .del').forEach(b=>b.onclick=async()=>{
+  if(!confirm('Bu soru silinsin mi?'+(+b.dataset.n?'\n'+b.dataset.n+' deneme kaydı ve ses kayıtları da silinir.':'')+'\nBu işlem geri alınamaz.'))return;
+  const r=await fetch('/api/admin/q/'+b.dataset.id,{method:'DELETE'});if(r.ok)location.reload();else alert('Silinemedi');
+});
+try{setEdit(sessionStorage.getItem('edit')==='{{ skill }}1')}catch(e){}
 </script>
 {% endblock %}

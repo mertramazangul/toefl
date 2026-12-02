@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block body %}
 <main class="wrap">
-  <a class="btn sec" href="{{ url_for('admin') }}">← Sorular</a><h1 style="margin-top:14px">Toplu içe aktar (JSON)</h1>
+  <a class="btn sec" href="{{ url_for('home') }}">← Home</a><h1 style="margin-top:14px">Toplu içe aktar (JSON)</h1>
   <p class="sub">Kendi sorularını JSON olarak yapıştır. Her soru <code>{"task": "...", "content": {...}}</code> biçimindedir; liste de verebilirsin.</p>
   {% if msg %}<div class="card" style="margin-bottom:16px"><b>{{ msg }}</b></div>{% endif %}
   <div class="card"><form method="post">

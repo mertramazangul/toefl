@@ -274,15 +274,84 @@ def home():
     return render_template("home.html", cards=cards, streak=streak, today=today, days=days, vocab=v, page="home")
 
 
+# Her görev türünün kendi ekleme paneli ve kart düzeni
+TASK_UI = {
+    "fill_blanks": {"icon": "✏️", "add": "Yeni paragraf", "hint": "Paragraf yaz, kelimeleri seçip eksik harfli boşluğa çevir."},
+    "daily_life": {"icon": "📰", "add": "Yeni metin", "paste": True, "hint": "Günlük hayattan kısa metin (duyuru, e-posta...) ve 2–3 soru."},
+    "passage": {"icon": "📖", "add": "Yeni akademik metin", "paste": True, "hint": "Tam 5 soru, her soru 4 şıklı."},
+    "choose_response": {"icon": "💬", "add": "Yeni cümle", "hint": "Tek cümle dinletilir, en uygun cevap seçilir."},
+    "conversation": {"icon": "🗣️", "add": "Yeni konuşma", "hint": "Her satıra 'Konuşmacı: cümle' yaz, sonra sorular."},
+    "announcement": {"icon": "📢", "add": "Yeni duyuru", "hint": "Kampüs duyurusu metni ve soruları."},
+    "academic_talk": {"icon": "🎓", "add": "Yeni ders", "hint": "Kısa akademik ders metni ve soruları."},
+    "build_sentence": {"icon": "🧩", "add": "Yeni set", "hint": "Her cümle için bağlam ve doğru cümle; kelimeler karışık gösterilir."},
+    "email": {"icon": "✉️", "add": "Yeni e-posta görevi", "hint": "Durum, yönerge, kontrol listesi ve örnek cevap."},
+    "discussion": {"icon": "👥", "add": "Yeni tartışma", "hint": "Profesör sorusu, öğrenci yanıtları ve örnek cevap."},
+    "listen_repeat": {"icon": "🔁", "add": "Yeni set", "hint": "Her satır bir cümle; dinle, kaydet, tekrar et."},
+    "interview": {"icon": "🎤", "add": "Yeni görüşme", "hint": "Her satır bir soru; her soruya süreli cevap."},
+}
+
+
+def _snip(t, n=80):
+    t = " ".join(str(t).split())
+    return t if len(t) <= n else t[:n].rstrip() + "…"
+
+
+def _mins(c):
+    return f"{round(c['time'] / 60)} dk" if c.get("time") else None
+
+
+def question_meta(task, c):
+    """Soru kartı için başlık + küçük etiketler (her görev türü kendi bilgisini gösterir)."""
+    try:
+        if task == "fill_blanks":
+            _, bl = parse_blanks(c.get("text", ""))
+            plain = re.sub(r"\{\{(\w+)\|(\w+)\}\}", lambda m: m.group(1) + m.group(2), c.get("text", ""))
+            chips = [f"{len(bl)} boşluk", _mins(c)]
+            return {"title": _snip(plain), "chips": [x for x in chips if x]}
+        if task in ("daily_life", "passage"):
+            chips = [f"{len(c.get('questions', []))} soru", f"{len(str(c.get('text', '')).split())} kelime", _mins(c)]
+            return {"title": _snip(c.get("title") or c.get("text", "")), "chips": [x for x in chips if x]}
+        if task in LISTENING_TASKS:
+            a = c.get("audio")
+            lines = a if isinstance(a, list) else None
+            text = a if isinstance(a, str) else " ".join(x["t"] for x in (a or []))
+            chips = []
+            if lines:
+                chips.append(f"{len(lines)} satır")
+            chips += [f"{len(c.get('questions', []))} soru", f"{len(text.split())} kelime"]
+            return {"title": _snip(text), "chips": chips}
+        if task == "build_sentence":
+            its = c.get("items", [])
+            return {"title": _snip(its[0].get("sentence", "")) if its else "", "chips": [f"{len(its)} cümle", _mins(c)] if _mins(c) else [f"{len(its)} cümle"]}
+        if task == "email":
+            return {"title": _snip(c.get("scenario", "")), "chips": [x for x in [f"min {c.get('min_words', 0)} kelime", _mins(c)] if x]}
+        if task == "discussion":
+            return {"title": _snip(c.get("professor", "")), "chips": [x for x in [f"{len(c.get('students', []))} öğrenci yanıtı", f"min {c.get('min_words', 0)} kelime", _mins(c)] if x]}
+        if task == "listen_repeat":
+            ss = c.get("sentences", [])
+            return {"title": _snip(ss[0]) if ss else "", "chips": [f"{len(ss)} cümle"]}
+        if task == "interview":
+            qs = c.get("questions", [])
+            return {"title": _snip(qs[0]) if qs else "", "chips": [f"{len(qs)} soru", f"{c.get('time', 45)} sn/cevap"]}
+    except Exception:
+        pass
+    return {"title": "(boş)", "chips": []}
+
+
 @app.route("/<skill>")
 def skill_page(skill):
     if skill not in SKILLS:
         abort(404)
     s = SKILLS[skill]
     bm = best_map()
-    qs = [{"id": q["id"], "n": i + 1, "task": q["task"], "best": bm.get(q["id"], (None, 0))[0],
-           "done": q["id"] in bm} for i, q in enumerate(skill_questions(skill))]
-    return render_template("skill.html", skill=skill, s=s, qs=qs, done=sum(q["done"] for q in qs), page=skill)
+    contents = {r["id"]: json.loads(r["content"]) for r in db().execute("SELECT id, content FROM questions WHERE skill=?", (skill,))}
+    qs = []
+    for i, q in enumerate(skill_questions(skill)):
+        m = question_meta(q["task"], contents.get(q["id"], {}))
+        qs.append({"id": q["id"], "n": i + 1, "task": q["task"], "best": bm.get(q["id"], (None, 0))[0],
+                   "done": q["id"] in bm, "tries": bm.get(q["id"], (None, 0))[1], **m})
+    tabs = [{"key": k, "name": n, "count": sum(1 for q in qs if q["task"] == k), **TASK_UI.get(k, {})} for k, n in s["tasks"]]
+    return render_template("skill.html", skill=skill, s=s, qs=qs, tabs=tabs, done=sum(q["done"] for q in qs), page=skill)
 
 
 @app.route("/q/<int:qid>")
@@ -552,14 +621,19 @@ def admin():
 
 @app.route("/admin/import/reading")
 def admin_import_reading():
-    return render_template("admin_import_reading.html", page="admin")
+    task = request.args.get("task", "passage")
+    if task not in ("passage", "daily_life"):
+        abort(404)
+    return render_template("admin_import_reading.html", task=task, task_name=TASK_NAMES[task],
+                           back=url_for("skill_page", skill=TASK_SKILL[task], tab=task), page=TASK_SKILL[task])
 
 
 @app.route("/admin/new/<task>")
 def admin_new(task):
     if task not in TASK_SKILL:
         abort(404)
-    return render_template("admin_edit.html", task=task, task_name=TASK_NAMES[task], qid=None, init=None, page="admin")
+    return render_template("admin_edit.html", task=task, task_name=TASK_NAMES[task], qid=None, init=None,
+                           back=url_for("skill_page", skill=TASK_SKILL[task], tab=task), page=TASK_SKILL[task])
 
 
 @app.route("/admin/edit/<int:qid>")
@@ -568,7 +642,8 @@ def admin_edit(qid):
     if not row:
         abort(404)
     return render_template("admin_edit.html", task=row["task"], task_name=TASK_NAMES[row["task"]], qid=qid,
-                           init=json.loads(row["content"]), page="admin")
+                           init=json.loads(row["content"]), back=url_for("skill_page", skill=row["skill"], tab=row["task"]),
+                           page=row["skill"])
 
 
 @app.post("/api/admin/q")

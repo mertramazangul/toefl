@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block body %}
 <main class="wrap" style="max-width:820px">
-  <div class="row"><a class="btn sec" href="{{ url_for('admin') }}">← Sorular</a>
+  <div class="row"><a class="btn sec" href="{{ back }}">← Geri</a>
     <h1 class="sp" style="font-size:22px;text-align:center">{{ task_name }} · {{ 'Soruyu düzenle' if qid else 'Yeni soru' }}</h1></div>
   <div class="card" style="margin-top:16px"><div id="form"></div>
     <div id="msg" class="err" style="margin-top:12px"></div>
@@ -9,7 +9,7 @@
   </div>
 </main>
 <script>
-window.TASK={{ task|tojson }}; window.QID={{ qid|tojson }}; window.INIT={{ init|tojson }};
+window.TASK={{ task|tojson }}; window.QID={{ qid|tojson }}; window.INIT={{ init|tojson }}; window.BACK={{ back|tojson }};
 </script>
 {% raw %}<script>
 const MCQ=['daily_life','passage','choose_response','conversation','announcement','academic_talk'];
@@ -124,7 +124,7 @@ document.getElementById('save').onclick=async()=>{
   const r=await fetch(url,{method:QID?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task:TASK,content:collect()})});
   const d=await r.json();
   if(!r.ok){msg.textContent=d.error||'Kaydedilemedi';return}
-  location.href='/admin';
+  location.href=BACK;
 };
 </script>{% endraw %}
 {% endblock %}
